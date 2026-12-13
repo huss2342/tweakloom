@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trainerctl"
+version = "0.1.0"
+description = "Offline library and trainer tools for Tweakloom"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=41", "pmtiles==3.7.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "Pillow>=11"]
+
+[project.scripts]
+trainerctl = "trainerctl.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+trainerctl = ["ui/*.css", "ui/*.js", "ui/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

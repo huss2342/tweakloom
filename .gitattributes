@@ -1,0 +1,5 @@
+# Preserve the verbatim upstream notice, including its original indentation.
+tools/maintenance-licenses/node-LICENSE.txt -text -whitespace
+
+# Native receipts and custodian notice reviews pin these exact lock bytes.
+apps/trainer-host/Cargo.lock text eol=lf

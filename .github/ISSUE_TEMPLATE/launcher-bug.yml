@@ -1,0 +1,40 @@
+name: Report an app bug
+description: Report a problem with the Tweakloom Windows app.
+title: "Bug: "
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Leave out personal information, local paths, trainer binaries, and other private files. Redact identifiers from screenshots.
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - Startup or library refresh
+        - My Games or search
+        - Trainers or controls
+        - Map Library or map viewer
+        - Overlay or keyboard shortcuts
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tweakloom version and Windows version
+      description: Find the app version under Help → About Workbench. Enter unknown if you cannot open the app.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: Include visible error text and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true

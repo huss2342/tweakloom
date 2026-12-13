@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="color-scheme" content="dark" />
+    <title>Tweakloom Workbench — nothing to display yet</title>
+    <script defer src="missing.js"></script>
+    <link rel="stylesheet" href="theme.css" />
+    <style>
+      /* theme.css carries the shared --tl-* tokens and the user's theme (the preload sets
+         data-tl-theme on <html>); the fallbacks keep the default night loom without it. */
+      :root {
+        --bg: var(--tl-bg, #0e1413);
+        --sunken: var(--tl-bg-sunken, #0a0f0e);
+        --surface: var(--tl-surface, #141c1b);
+        --line: var(--tl-line, #2a3836);
+        --line-input: var(--tl-line-input, #60756f);
+        --ink: var(--tl-ink, #e6efec);
+        --ink-2: var(--tl-ink-2, #aebdb8);
+        --ink-3: var(--tl-ink-3, #8b9c97);
+        --warp: var(--tl-warp, #8bdbc0);
+        --warp-hover: var(--tl-warp-hover, #b1ecd8);
+        --warp-ink: var(--tl-warp-ink, #102b23);
+        --weft: var(--tl-weft, #e8b866);
+        --madder: var(--tl-madder, #f08a7c);
+        --focus: var(--tl-focus, #c9f5e6);
+        --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        --display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+        --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        /* The desktop title bar pads <html> by --tl-titlebar-h. */
+        min-height: calc(100vh - var(--tl-titlebar-h, 0px));
+        margin: 0;
+        display: grid;
+        place-items: center;
+        padding: 48px 24px;
+        background: var(--bg);
+        color: var(--ink);
+        font: 15px/1.6 var(--ui);
+      }
+      main {
+        width: 100%;
+        max-width: 560px;
+      }
+      .wordmark {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 40px;
+        font: 600 20px/1 var(--display);
+        letter-spacing: -.03em;
+      }
+      .wordmark svg { width: 22px; height: 26px; color: var(--warp); }
+      h1 {
+        margin: 0 0 8px;
+        font: 600 32px/1.15 var(--display);
+        letter-spacing: -.02em;
+      }
+      .lede {
+        max-width: 52ch;
+        margin: 0 0 28px;
+        color: var(--ink-2);
+      }
+      button {
+        min-height: 40px;
+        padding: 8px 18px;
+        border: 1px solid var(--warp);
+        border-radius: 6px;
+        background: var(--warp);
+        color: var(--warp-ink);
+        font: 600 14px/1.4 var(--ui);
+        cursor: pointer;
+        transition: background-color 120ms cubic-bezier(.2,.7,.2,1);
+      }
+      button:hover { background: var(--warp-hover); border-color: var(--warp-hover); }
+      button:disabled { cursor: progress; opacity: .7; }
+      button:focus-visible, summary:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      /* The loom thread: a knot travels while the build runs, then settles. */
+      .loom {
+        position: relative;
+        height: 12px;
+        margin: 28px 0 10px;
+        opacity: 0;
+        transition: opacity 200ms ease;
+      }
+      .loom::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 5px;
+        height: 2px;
+        background: var(--line-input);
+      }
+      .knot {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--weft);
+        border-radius: 50%;
+        background: var(--bg);
+      }
+      main:not([data-state="idle"]) .loom { opacity: 1; }
+      main[data-state="manual"] .loom { display: none; }
+      main[data-state="manual"] details { margin-top: 24px; }
+      main[data-state="busy"] .knot { animation: weave 1.6s cubic-bezier(.45,0,.55,1) infinite alternate; }
+      main[data-state="done"] .loom::before { background: var(--warp); }
+      main[data-state="done"] .knot { left: calc(100% - 12px); border-color: var(--warp); background: var(--warp); }
+      main[data-state="partial"] .knot { left: calc(100% - 12px); }
+      main[data-state="error"] .knot { left: 50%; border-color: var(--madder); background: var(--madder); }
+      @keyframes weave { from { left: 0; } to { left: calc(100% - 12px); } }
+      #refresh-status {
+        min-height: 1.6em;
+        margin: 0;
+        color: var(--ink-2);
+        font-size: 14px;
+      }
+      main[data-state="done"] #refresh-status { color: var(--warp); }
+      main[data-state="error"] #refresh-status { color: var(--madder); }
+      main[data-state="partial"] #refresh-status { color: var(--weft); }
+      details {
+        margin-top: 48px;
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+        color: var(--ink-3);
+        font-size: 13px;
+      }
+      summary {
+        width: fit-content;
+        border-radius: 4px;
+        color: var(--ink-2);
+        cursor: pointer;
+      }
+      summary:hover { color: var(--ink); }
+      details p { margin: 12px 0 8px; }
+      pre {
+        margin: 0;
+        padding: 12px 16px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--sunken);
+        color: var(--ink);
+        font: 13px/1.7 var(--mono);
+        overflow-x: auto;
+      }
+      code { font: inherit; }
+      @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; animation: none !important; }
+        main[data-state="busy"] .knot { left: 50%; }
+      }
+      @media (forced-colors: active) {
+        .knot { forced-color-adjust: none; border-color: CanvasText; background: Canvas; }
+        main[data-state="done"] .knot { background: CanvasText; }
+      }
+    </style>
+  </head>
+  <body>
+    <main data-state="idle">
+      <p class="wordmark"><svg viewBox="0 0 40 48" fill="none" aria-hidden="true"><path d="M7 5h10v10h16v9H17v11a4 4 0 0 0 4 4h12v9H21C12 48 7 43 7 35V24H0v-9h7V5Z" fill="currentColor"/><path d="M23 0h10v9H23z" fill="currentColor"/></svg>tweakloom</p>
+      <h1>Nothing to display yet</h1>
+      <p class="lede" id="lede">Build your local library to start editing mods and adding games.</p>
+      <button id="refresh-library" type="button" hidden>Build local library</button>
+      <div class="loom" aria-hidden="true"><span class="knot"></span></div>
+      <p id="refresh-status" role="status"></p>
+      <details id="developer-steps">
+        <summary>Rebuild the developer dashboard</summary>
+        <p>Run from the repository root:</p>
+        <pre><code>$env:PYTHONPATH = 'src'
+python -m trainerctl dashboard</code></pre>
+      </details>
+    </main>
+  </body>
+</html>

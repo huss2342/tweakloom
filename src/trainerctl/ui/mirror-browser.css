@@ -1,0 +1,330 @@
+/* Library pages (My Games, Trainers, Map Library, My Maps, game page). Palette, type and the
+   shared frame come from dashboard.css (including the user theme); the trainer controls
+   live in library-controls.css. Game art is the one bold element: the game page banner,
+   the My Games poster shelf and the Now playing banner are built from it; everything
+   around them stays quiet. */
+.catalog-version { display:block; padding:0 var(--tl-space-3); color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+/* The page title already names the location; the breadcrumb bar only repeated it. */
+.topbar { display:none; }
+.content { max-width:1440px; min-height:calc(100vh - var(--tl-titlebar-h,0px)); padding:var(--tl-space-8) 40px var(--tl-space-12); }
+.page-header { align-items:center; gap:var(--tl-space-4); margin-bottom:var(--tl-space-5); }
+#page-title:focus { outline:none; }
+.page-header p { max-width:72ch; font-size:var(--tl-text-md); line-height:1.6; }
+.home, .maps-view, .game-view { display:grid; gap:var(--tl-space-4); }
+
+/* Installed-games scan. */
+.library-overview, .scan-controls { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:var(--tl-space-2) var(--tl-space-3); }
+.library-overview { color:var(--tl-ink-2); font-size:var(--tl-text-sm); }
+.library-summary { margin:0; color:var(--tl-ink); font-weight:600; }
+.scan-controls { color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+.scan-controls .button { min-height:32px; padding:var(--tl-space-1) var(--tl-space-3); font-size:var(--tl-text-xs); }
+.scan-controls .button[aria-disabled=true] { opacity:.7; cursor:default; }
+.scan-note[data-state=error] { color:var(--tl-weft); }
+.controls-status:empty, .game-launch-feedback:empty, .scan-note:empty { display:none; }
+
+/* Now playing: the running game's art washes a banner with its title and one action. */
+.now-playing { position:relative; isolation:isolate; overflow:hidden; display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:var(--tl-space-4); margin:0;
+  padding:var(--tl-space-3) var(--tl-space-5) var(--tl-space-3) var(--tl-space-3);
+  border:1px solid var(--tl-warp-line); border-radius:var(--tl-radius-md); background:var(--tl-surface);
+  color:var(--tl-ink); font-size:var(--tl-text-sm); }
+.now-playing:not(.has-art) { grid-template-columns:minmax(0,1fr) auto; padding-left:var(--tl-space-5); }
+.now-playing[hidden] { display:none; }
+.now-playing-art { position:absolute; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
+.now-playing-art img { position:absolute; inset:-40px; width:calc(100% + 80px); height:calc(100% + 80px); object-fit:cover;
+  filter:blur(28px) saturate(1.4); opacity:var(--tl-art-wash); }
+.now-playing-art::after { content:""; position:absolute; inset:0;
+  background:linear-gradient(90deg, color-mix(in srgb,var(--tl-bg) 35%,transparent),
+    color-mix(in srgb,var(--tl-bg) 74%,transparent) 30%, color-mix(in srgb,var(--tl-bg) 84%,transparent)); }
+.now-playing-cover { position:relative; display:block; width:136px; aspect-ratio:2.12; overflow:hidden;
+  border-radius:var(--tl-radius-sm); box-shadow:0 6px 16px rgba(0,0,0,.35), 0 0 0 1px var(--tl-on-art-line); }
+.now-playing:not(.has-art) :is(.now-playing-art, .now-playing-cover) { display:none; }
+.now-playing-cover img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.now-playing-text { display:grid; gap:2px; min-width:0; }
+.now-playing-label { display:inline-flex; align-items:center; gap:var(--tl-space-2); color:var(--tl-ink-2);
+  font-size:var(--tl-text-xs); font-weight:600; }
+.now-playing-label::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--tl-warp);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--tl-warp) 22%,transparent); animation:tl-live 2.4s ease-in-out infinite; }
+.now-playing-name { min-width:0; font:600 var(--tl-text-xl)/1.2 var(--tl-font-display); letter-spacing:-.015em;
+  overflow-wrap:anywhere; }
+/* The dash stays in the text for screen readers; the Open button already separates visually. */
+.now-playing-sep { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.now-playing-open { display:inline-flex; align-items:center; min-height:36px; padding:var(--tl-space-2) var(--tl-space-5);
+  border:1px solid var(--tl-warp); border-radius:var(--tl-radius-sm); background:var(--tl-warp); color:var(--tl-warp-ink);
+  font-weight:600; }
+.now-playing-open:hover { border-color:var(--tl-warp-hover); background:var(--tl-warp-hover); }
+@keyframes tl-live { 50% { box-shadow:0 0 0 6px color-mix(in srgb,var(--tl-warp) 8%,transparent); } }
+
+/* Search, filter and result line. */
+.toolbar { margin:0; }
+.toolbar .field label { color:var(--tl-ink-2); }
+.result-line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--tl-space-2);
+  min-height:28px; margin:0; }
+.result-count { margin:0; }
+#no-matches { display:grid; justify-items:center; gap:var(--tl-space-2); padding:var(--tl-space-12) var(--tl-space-6);
+  text-align:center; border:1px dashed var(--tl-line-input); border-radius:var(--tl-radius-md); }
+#no-matches .empty-icon { width:32px; height:32px; margin-bottom:var(--tl-space-2); color:var(--tl-ink-3); }
+#no-matches h2 { font-size:var(--tl-text-lg); }
+#no-matches p { max-width:48ch; }
+#no-matches .button { margin-top:var(--tl-space-3); }
+.favorite-feedback { margin:0; color:var(--tl-weft); font-size:var(--tl-text-xs); }
+.favorite-feedback:empty { display:none; }
+.warn { color:var(--tl-weft); }
+
+/* Catalog tiles (Trainers): Steam header art (460x215, ratio 2.12) edge to edge, one line of facts. */
+.grid { display:grid; gap:var(--tl-space-4); grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); }
+.tile-cell { position:relative; display:flex; min-width:0; }
+.tile { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; overflow:hidden;
+  background:var(--tl-surface); border:1px solid var(--tl-line); border-radius:var(--tl-radius-md);
+  transition:border-color var(--tl-dur-fast) var(--tl-ease), background-color var(--tl-dur-fast) var(--tl-ease); }
+.tile-cell:hover .tile { border-color:var(--tl-line-input); background:var(--tl-surface-2); }
+.tile:focus-visible { outline-offset:2px; }
+.tile-cell.is-running .tile { border-color:var(--tl-warp-line); box-shadow:inset 0 2px 0 var(--tl-warp); }
+.tile-art { position:relative; aspect-ratio:2.12; overflow:hidden; background:var(--tl-surface-2); }
+.tile-art img, .hero-art img, .map-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }
+.tile-mono { position:absolute; inset:0; display:grid; place-items:center; background:var(--tl-surface-2);
+  color:var(--tl-ink-3); font:600 26px/1 var(--tl-font-display); letter-spacing:.04em; }
+/* Header art inside a 2:3 frame: the sharp image centred over a blur of itself. */
+.is-letterbox img.art-fill { filter:blur(18px) saturate(1.3) brightness(.8); transform:scale(1.35); }
+.is-letterbox > .tile-mono { visibility:hidden; }
+.is-letterbox img.art-fit { object-fit:contain; }
+.tile-flag { position:absolute; z-index:1; top:var(--tl-space-2); left:var(--tl-space-2); padding:1px 7px;
+  border-radius:var(--tl-radius-xs); background:var(--tl-on-art); color:var(--tl-ink); border:1px solid var(--tl-on-art-line);
+  font-size:var(--tl-text-xs); font-weight:600; line-height:18px; }
+.tile-flag.running { background:var(--tl-warp); color:var(--tl-warp-ink); border-color:var(--tl-warp); }
+/* My Games only lists installed games, so "Installed" there says nothing; Running still shows. */
+.home:has(.library-overview) .tile-flag:not(.running) { display:none; }
+.tile-body { display:grid; gap:2px; padding:var(--tl-space-3) 14px 14px; }
+.tile-name { font:600 var(--tl-text-md)/1.35 var(--tl-font-ui); letter-spacing:normal; }
+.tile-meta { color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+/* Found by an alt name rather than the title: a quiet note under the name. */
+.tile-alias { color:var(--tl-ink-3); font-size:var(--tl-text-xs); font-style:italic; }
+.tile-content { justify-self:start; margin-top:var(--tl-space-1); }
+
+/* My Games shelf: portrait posters that lift on hover; the running game glows. */
+.grid:has(> .is-shelf) { grid-template-columns:repeat(auto-fill,minmax(164px,1fr)); gap:var(--tl-space-6) var(--tl-space-5); }
+.tile-cell.is-shelf .tile { overflow:visible; gap:var(--tl-space-2); background:none; border:0; border-radius:var(--tl-radius-md); }
+.tile-cell.is-shelf:hover .tile { background:none; }
+.tile-cell.is-shelf .tile-art { aspect-ratio:2 / 3; border-radius:var(--tl-radius-md);
+  box-shadow:0 0 0 1px var(--tl-line);
+  transition:transform var(--tl-dur) var(--tl-ease), box-shadow var(--tl-dur) var(--tl-ease); }
+.tile-cell.is-shelf:hover .tile-art, .tile-cell.is-shelf .tile:focus-visible .tile-art {
+  transform:translateY(-4px); box-shadow:var(--tl-shadow-lift), 0 0 0 1px var(--tl-line-input); }
+.tile-cell.is-shelf .tile-body { padding:var(--tl-space-1) 2px 0; }
+.tile-cell.is-shelf.is-running .tile { box-shadow:none; }
+.tile-cell.is-shelf.is-running .tile-art { box-shadow:0 0 0 2px var(--tl-warp),
+  0 10px 36px color-mix(in srgb,var(--tl-warp) 38%,transparent); }
+.tile-cell.is-shelf .tile-mono, .hero-art.is-portrait .tile-mono { align-content:end; padding:var(--tl-space-4);
+  background:radial-gradient(120% 80% at 20% 0%, var(--tl-warp-soft), transparent 70%), var(--tl-surface-2);
+  color:var(--tl-ink-3); font-size:40px; letter-spacing:.02em; }
+/* Placeholder posters while the first Steam scan runs; they appear only if it is slow. */
+.tile-cell.is-skeleton { display:grid; align-content:start; gap:var(--tl-space-2); opacity:0;
+  animation:tl-appear var(--tl-dur) var(--tl-ease) 300ms forwards; }
+.skeleton-poster, .skeleton-line { display:block; border-radius:var(--tl-radius-md);
+  background:linear-gradient(100deg, var(--tl-surface) 30%, var(--tl-surface-2) 50%, var(--tl-surface) 70%) 0 0 / 300% 100%;
+  animation:tl-shimmer 1.6s linear infinite; }
+.skeleton-poster { aspect-ratio:2 / 3; }
+.skeleton-line { width:78%; height:12px; border-radius:var(--tl-radius-xs); }
+.skeleton-line.short { width:44%; }
+@keyframes tl-appear { to { opacity:1; } }
+@keyframes tl-shimmer { from { background-position:100% 0; } to { background-position:0 0; } }
+
+/* Favorite star: hidden until the tile is hovered or focused, always shown once set. */
+.favorite-game { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:0;
+  background:transparent; color:var(--tl-ink-2); cursor:pointer; font:inherit; }
+.favorite-game[aria-disabled=true] { cursor:default; }
+.favorite-icon { width:16px; height:16px; flex:0 0 auto; }
+.favorite-game[aria-pressed=true] { color:var(--tl-warp); }
+.favorite-game[aria-pressed=true] .favorite-icon { fill:currentColor; }
+.tile-star { position:absolute; z-index:2; top:6px; right:6px; width:30px; height:30px; padding:0; border-radius:50%;
+  background:var(--tl-on-art); color:var(--tl-ink); opacity:0; transition:opacity var(--tl-dur-fast) var(--tl-ease); }
+.tile-cell:hover .tile-star, .tile-cell:has(:focus-visible) .tile-star, .tile-star[aria-pressed=true] { opacity:1; }
+.tile-star:hover { color:var(--tl-warp-hover); }
+.tile-star[aria-pressed=true] { color:var(--tl-warp); }
+@media (hover:none) { .tile-star { opacity:1; } }
+
+/* Game page banner: the art, blurred and dimmed, runs edge to edge behind a sharp poster,
+   the title and the primary action, then fades into the page under the tabs. With
+   "Match game art" off the wash turns grey and stops at the banner. */
+.game-view { gap:var(--tl-space-5); }
+.hero { position:relative; isolation:isolate; display:grid; grid-template-columns:auto minmax(0,1fr);
+  grid-template-areas:"back back" "art side"; align-items:end; gap:var(--tl-space-6) var(--tl-space-8);
+  margin:calc(-1 * var(--tl-space-8)) -40px 0; padding:var(--tl-space-5) 40px var(--tl-space-4); }
+.hero-backdrop { position:absolute; z-index:-1; inset:0 0 -120px; overflow:hidden; pointer-events:none;
+  background:linear-gradient(to bottom, var(--tl-surface), var(--tl-bg));
+  -webkit-mask-image:linear-gradient(to bottom, #000 60%, transparent); mask-image:linear-gradient(to bottom, #000 60%, transparent); }
+.hero-backdrop img { position:absolute; inset:-64px; width:calc(100% + 128px); height:calc(100% + 128px); object-fit:cover;
+  filter:blur(44px) saturate(1.45); opacity:var(--tl-art-wash); }
+/* Scrim: lighter top right where only art shows, dense bottom left under the text. */
+.hero-backdrop::after { content:""; position:absolute; inset:0;
+  background:linear-gradient(to bottom, color-mix(in srgb,var(--tl-bg) 18%,transparent),
+      color-mix(in srgb,var(--tl-bg) 62%,transparent) 55%, color-mix(in srgb,var(--tl-bg) 78%,transparent)),
+    linear-gradient(to right, color-mix(in srgb,var(--tl-bg) 30%,transparent), transparent 70%); }
+:root[data-tl-art=off] .hero-backdrop { inset:0;
+  -webkit-mask-image:linear-gradient(to bottom, #000 72%, transparent); mask-image:linear-gradient(to bottom, #000 72%, transparent); }
+:root[data-tl-art=off] .hero-backdrop img { filter:blur(44px) grayscale(1); opacity:calc(var(--tl-art-wash) * .5); }
+/* Steam library hero (installed games): the photo stays sharp under a dark scrim in every
+   theme, because key art and logos are made for dark. The banner carries its own light ink
+   and on-art pills; outside it the theme is unchanged. Light theme: no fade into the page. */
+.hero.has-hero { --tl-ink:#f3f6f5; --tl-ink-2:#cdd6d2; --tl-ink-3:#aab6b1; --tl-line-input:rgba(243,246,245,.42);
+  --tl-surface-3:rgba(243,246,245,.14); --tl-on-art:rgba(8,12,11,.74); --tl-on-art-line:rgba(243,246,245,.24);
+  --tl-focus:#ffffff; min-height:clamp(320px, 24vw + 80px, 440px); color:var(--tl-ink); }
+.hero.has-hero .hero-backdrop { background:#0b0f0e; }
+.hero.has-hero .hero-backdrop img.hero-photo { inset:0; width:100%; height:100%; object-position:center 30%;
+  filter:none; opacity:1; }
+.hero.has-hero .hero-backdrop::after { background:
+    linear-gradient(to right, rgba(6,9,9,.84), rgba(6,9,9,.5) 45%, rgba(6,9,9,.14) 80%),
+    linear-gradient(to bottom, rgba(6,9,9,.2), rgba(6,9,9,.4) 50%, rgba(6,9,9,.88)); }
+:root[data-tl-theme=light] .hero.has-hero .hero-backdrop { inset:0; -webkit-mask-image:none; mask-image:none; }
+:root[data-tl-art=off] .hero.has-hero .hero-backdrop img.hero-photo { filter:grayscale(1); opacity:.5; }
+/* Logo canvases are 640x360 with uneven padding: anchor the art to the bottom left. */
+.hero-logo { display:block; width:min(400px, 100%); aspect-ratio:16 / 9; object-fit:contain; object-position:left bottom;
+  filter:drop-shadow(0 2px 14px rgba(0,0,0,.6)); }
+.hero-side.has-logo > h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.hero > .back { grid-area:back; justify-self:start; padding:var(--tl-space-1) var(--tl-space-3) var(--tl-space-1) var(--tl-space-2);
+  border:1px solid var(--tl-on-art-line); border-radius:999px; background:var(--tl-on-art); color:var(--tl-ink); }
+.hero > .back:hover { border-color:var(--tl-line-input); }
+.back { display:inline-flex; align-items:center; gap:6px; justify-self:start; color:var(--tl-ink-2);
+  font-size:var(--tl-text-sm); font-weight:600; border-radius:var(--tl-radius-sm); }
+.back:hover { color:var(--tl-ink); }
+.back-icon { width:16px; height:16px; }
+.hero-art { grid-area:art; position:relative; flex:0 0 auto; width:288px; aspect-ratio:2.12; overflow:hidden;
+  border-radius:var(--tl-radius-md); background:var(--tl-surface-2);
+  box-shadow:var(--tl-shadow-lift), 0 0 0 1px var(--tl-on-art-line); }
+.hero-art.is-portrait { width:184px; aspect-ratio:2 / 3; }
+.hero-art .tile-mono { font-size:40px; }
+.hero-side { grid-area:side; min-width:0; display:grid; gap:var(--tl-space-3); align-content:end; padding-bottom:var(--tl-space-1); }
+.hero-side h1 { max-width:24ch; font:650 clamp(28px, 2.4vw + 12px, 46px)/1.08 var(--tl-font-display); letter-spacing:-.025em;
+  text-wrap:balance; }
+.hero-head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--tl-space-2) var(--tl-space-3); }
+.hero-favorite { margin-left:auto; }
+.hero-star { min-height:32px; padding:var(--tl-space-1) var(--tl-space-3); border:1px solid var(--tl-line-input);
+  border-radius:var(--tl-radius-sm); background:var(--tl-on-art); color:var(--tl-ink); font-size:var(--tl-text-sm);
+  font-weight:600; }
+.hero-star:hover { background:var(--tl-surface-3); }
+.hero-star[aria-pressed=true] { border-color:var(--tl-warp-line); background:var(--tl-warp-soft); color:var(--tl-warp); }
+.chip-row { display:flex; flex-wrap:wrap; gap:var(--tl-space-2); }
+.chip.subtle { background:var(--tl-surface-2); color:var(--tl-ink-2); }
+.hero .chip.subtle { background:var(--tl-on-art); border-color:var(--tl-on-art-line); color:var(--tl-ink); }
+.chip.running { border-color:var(--tl-warp); background:var(--tl-warp); color:var(--tl-warp-ink); font-weight:600; }
+.chip.yours { border-color:var(--tl-warp-line); background:var(--tl-warp-soft); color:var(--tl-warp); font-weight:600; }
+.hero-description { color:var(--tl-ink-2); font-size:var(--tl-text-md); }
+.hero-description:empty, .chip-row:empty, .hero-launch:empty { display:none; }
+.hero-launch { padding-top:var(--tl-space-1); }
+
+/* Match game art: mirror-browser.js sets the warp, hover and ink from the open game's art;
+   the tint, line and focus ring follow them as they do for the accent swatches. */
+:root[data-tl-game-accent] {
+  --tl-warp-soft:color-mix(in srgb,var(--tl-warp) 14%,var(--tl-bg));
+  --tl-warp-line:color-mix(in srgb,var(--tl-warp) 45%,var(--tl-bg));
+  --tl-focus:var(--tl-warp-hover);
+}
+:root[data-tl-theme=light][data-tl-game-accent] { --tl-warp-soft:color-mix(in srgb,var(--tl-warp) 10%,var(--tl-surface)); }
+
+/* Tabs and panes. */
+.detail-tabs { display:flex; gap:var(--tl-space-6); border-bottom:1px solid var(--tl-line); }
+.detail-tab { position:relative; min-height:44px; padding:var(--tl-space-2) 2px; border:0; border-bottom:2px solid transparent;
+  margin-bottom:-1px; background:none; color:var(--tl-ink-2); font-size:var(--tl-text-md); font-weight:500; }
+.detail-tab[aria-selected=true] { color:var(--tl-ink); font-weight:600; border-bottom-color:var(--tl-warp); }
+.detail-tab:hover { color:var(--tl-ink); }
+.detail-tab:focus-visible { outline-offset:-2px; border-radius:var(--tl-radius-xs); }
+.detail-pane { display:grid; gap:var(--tl-space-3); min-width:0; }
+.detail-pane:focus-visible { outline-offset:4px; border-radius:var(--tl-radius-sm); }
+.detail-pane > h2 { font-size:var(--tl-text-lg); }
+.detail-pane > .facts { margin:0; padding:var(--tl-space-5); background:var(--tl-surface); border:1px solid var(--tl-line);
+  border-radius:var(--tl-radius-md); }
+.facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:var(--tl-space-5) var(--tl-space-6); }
+.facts > div { padding-left:var(--tl-space-3); border-left:2px solid var(--tl-line); }
+.facts dt { margin-bottom:2px; color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+.facts dd { margin:0; font-size:var(--tl-text-sm); }
+/* "Also known as": names search knows, the user's own as removable chips, and a field to add one. */
+.alias-section { display:grid; gap:var(--tl-space-3); padding:var(--tl-space-5); background:var(--tl-surface);
+  border:1px solid var(--tl-line); border-radius:var(--tl-radius-md); }
+.alias-section > h2 { font-size:var(--tl-text-md); }
+.alias-known, .alias-status { margin:0; color:var(--tl-ink-2); font-size:var(--tl-text-sm); }
+.alias-status:empty { display:none; }
+.alias-list { display:flex; flex-wrap:wrap; gap:var(--tl-space-2); margin:0; padding:0; list-style:none; }
+.alias-chip { display:inline-flex; align-items:center; gap:var(--tl-space-2); padding:2px 4px 2px 10px;
+  border:1px solid var(--tl-warp-line); border-radius:999px; background:var(--tl-warp-soft); font-size:var(--tl-text-sm); }
+.alias-remove { padding:2px 8px; border:0; border-radius:999px; background:transparent; color:var(--tl-ink-2);
+  font:inherit; font-size:var(--tl-text-xs); cursor:pointer; }
+.alias-remove:hover { color:var(--tl-ink); background:var(--tl-surface-2); }
+.alias-form { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--tl-space-2); }
+.alias-form .field { flex:1 1 220px; margin:0; }
+
+/* Maps. */
+.map-grid { display:grid; gap:var(--tl-space-4); grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); }
+.map-card { position:relative; display:flex; flex-direction:column; overflow:hidden; background:var(--tl-surface);
+  border:1px solid var(--tl-line); border-radius:var(--tl-radius-md); }
+a.map-card:hover { border-color:var(--tl-line-input); background:var(--tl-surface-2); }
+.map-art { position:relative; aspect-ratio:16/9; background:var(--tl-surface-2); }
+.map-mono { display:grid; place-items:center; height:100%; background:var(--tl-surface-2); color:var(--tl-ink-3);
+  font:600 24px/1 var(--tl-font-display); }
+.map-body { display:grid; gap:2px; padding:var(--tl-space-3) 14px 14px; }
+.map-body :is(h2,h3) { font:600 var(--tl-text-md)/1.35 var(--tl-font-ui); letter-spacing:normal; }
+.map-meta { color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+.map-open { position:absolute; top:var(--tl-space-2); right:var(--tl-space-2); width:18px; height:18px; padding:5px;
+  border-radius:50%; background:var(--tl-on-art); color:var(--tl-warp); }
+.map-groups { display:grid; gap:var(--tl-space-8); }
+.map-group { display:grid; gap:var(--tl-space-3); }
+.group-head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--tl-space-1) var(--tl-space-3); }
+.group-heading { font:inherit; }
+.group-title { color:var(--tl-ink); font:600 var(--tl-text-lg)/1.3 var(--tl-font-display); }
+.group-title:hover { color:var(--tl-warp); text-decoration:underline; }
+
+/* Read-only mod listing (no desktop bridge). */
+.mod-type { margin-left:auto; color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+.mod-panel, .version-panel { display:grid; gap:var(--tl-space-2); padding:var(--tl-space-4); }
+.mod { display:flex; flex-wrap:wrap; align-items:center; gap:var(--tl-space-2); padding:var(--tl-space-2) var(--tl-space-3);
+  border:1px solid var(--tl-line); border-radius:var(--tl-radius-sm); background:var(--tl-bg); }
+.mod-name { font-size:var(--tl-text-sm); }
+.hotkey { padding:1px 6px; border:1px solid var(--tl-line-input); border-radius:var(--tl-radius-xs);
+  background:var(--tl-surface-2); color:var(--tl-ink); font:var(--tl-text-xs)/1.5 var(--tl-font-mono); }
+.mod-target { color:var(--tl-ink-3); font-size:var(--tl-text-xs); }
+
+/* Paging. */
+.pager { display:flex; flex-wrap:wrap; align-items:center; gap:var(--tl-space-2) var(--tl-space-3); margin-left:auto; }
+.pager .button { min-height:32px; }
+.page-position { color:var(--tl-ink-3); font-size:var(--tl-text-xs); font-variant-numeric:tabular-nums; }
+.button.ghost { background:transparent; }
+.metrics.auto { grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); }
+
+@media (max-width:1100px) {
+  .app { grid-template-columns:200px minmax(0,1fr); }
+  .content { padding:var(--tl-space-6); }
+  .grid, .map-grid { grid-template-columns:repeat(auto-fill,minmax(208px,1fr)); }
+  .grid:has(> .is-shelf) { grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); }
+  .hero { margin:calc(-1 * var(--tl-space-6)) calc(-1 * var(--tl-space-6)) 0; padding:var(--tl-space-4) var(--tl-space-6) var(--tl-space-4); }
+  .hero-art { width:232px; }
+  .hero-art.is-portrait { width:152px; }
+}
+@media (max-width:767px) {
+  .content { padding:var(--tl-space-5) var(--tl-space-4) var(--tl-space-8); }
+  h1 { font-size:var(--tl-text-2xl); }
+  .grid, .map-grid { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:var(--tl-space-3); }
+  .grid:has(> .is-shelf) { grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:var(--tl-space-4) var(--tl-space-3); }
+  .hero { grid-template-columns:minmax(0,1fr); grid-template-areas:"back" "art" "side"; gap:var(--tl-space-4);
+    margin:calc(-1 * var(--tl-space-5)) calc(-1 * var(--tl-space-4)) 0; padding:var(--tl-space-4); }
+  .hero-art { width:min(100%, 320px); }
+  .hero-art.is-portrait { width:128px; }
+  .hero-logo { width:min(100%, 280px); }
+  .detail-tabs { gap:var(--tl-space-5); }
+  .now-playing { grid-template-columns:auto minmax(0,1fr); }
+  .now-playing-cover { width:96px; }
+  .now-playing-open { grid-column:1 / -1; justify-content:center; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .tile, .tile-star, .tile-cell.is-shelf .tile-art { transition:none; }
+  .tile-cell.is-shelf:hover .tile-art, .tile-cell.is-shelf .tile:focus-visible .tile-art { transform:none; }
+  .now-playing-label::before, .skeleton-poster, .skeleton-line { animation:none; }
+  .tile-cell.is-skeleton { animation-duration:1ms; }
+}
+@media (forced-colors:active) {
+  .tile-flag, .chip, .now-playing, .hero > .back { border:1px solid CanvasText; }
+  .tile-cell.is-running .tile, .tile-cell.is-shelf.is-running .tile-art { outline:2px solid Highlight; }
+  .hero-backdrop, .now-playing-art { display:none; }
+  /* Forced colours drop the scrim the logo relies on: show the title text instead. */
+  .hero-logo { display:none; }
+  .hero-side.has-logo > h1 { position:static; width:auto; height:auto; overflow:visible; clip-path:none; white-space:normal; }
+}

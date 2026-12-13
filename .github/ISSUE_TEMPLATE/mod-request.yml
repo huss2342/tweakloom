@@ -1,0 +1,34 @@
+name: Suggest trainer or map support
+description: Suggest a trainer format, map format, or improvement to the local library.
+title: "Suggestion: "
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Keep local paths, personal information, binaries, maps, and saves out of the issue.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature area
+      options:
+        - Trainers
+        - Maps
+        - Library
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game and edition
+      description: Include the storefront when editions differ.
+  - type: input
+    id: build
+    attributes:
+      label: Game version or build
+      description: Add it if you know where to find it.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Requested behavior
+      description: Describe what you want to do in the offline app and how the current workflow gets in the way.
+    validations:
+      required: true

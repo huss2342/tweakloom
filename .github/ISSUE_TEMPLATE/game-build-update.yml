@@ -1,0 +1,42 @@
+name: Report a game update
+description: Report a game update that affects a trainer in Tweakloom.
+title: "Game update: "
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Leave out account details, local paths, logs, and files.
+  - type: input
+    id: game
+    attributes:
+      label: Game name or public game ID
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Observed game build
+      description: Enter the build or version shown by the game or storefront. Type `unknown` if you cannot find it.
+    validations:
+      required: true
+  - type: input
+    id: edition-store
+    attributes:
+      label: Edition or store
+      description: Include the edition and storefront if they affect which build you have.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What changed or stopped working?
+      description: Name the affected trainer or control and describe what changed after the update. If you got the trainer separately, include its public source page when available.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: patch-notes
+    attributes:
+      label: Public patch notes link
+  - type: input
+    id: last-working-version
+    attributes:
+      label: Last working trainer version
+      description: Enter the trainer version and last working game build if you know them.

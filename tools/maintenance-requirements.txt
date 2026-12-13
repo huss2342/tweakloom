@@ -1,0 +1,12 @@
+# Windows x64 CPython 3.15 with the GIL. Portable maintenance preparation only.
+# Hashes cover the selected PyPI wheels. Install in a fresh environment.
+--only-binary=:all:
+
+cryptography==50.0.2 \
+    --hash=sha256:c423ab384a46c4dff7217b2ea5ba2e11cffdeab6441acd04cf65a369caf0366c
+cffi==2.1.1 \
+    --hash=sha256:e6e8cff14d6fb0be70a09c0bdc58096f501952d04624ebf867e0e56da2df8960
+pycparser==3.11 \
+    --hash=sha256:51d5a8ba2be0bbe440b99d2112604c95bbbc3c2748a64260186c541e1729cd80
+pmtiles==3.7.0 \
+    --hash=sha256:d1a7a7a166ce3c5c8756cc2c8e4b0aa55e3d854fbd4517c963de16c39b631b14

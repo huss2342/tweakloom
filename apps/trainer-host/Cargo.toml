@@ -1,0 +1,182 @@
+[package]
+name = "tweakloom-trainer-host"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+default-run = "tweakloom-trainer-host"
+license = "MIT"
+description = "Rust and Lua runtime for local Tweakloom trainers"
+
+[features]
+# Cooperative owned-process evidence only; no production behavior changes.
+owned-fixture = []
+
+[[bin]]
+name = "tweakloom-trainer-host"
+path = "src/main.rs"
+
+[[bin]]
+name = "tweakloom-lua-guardian"
+path = "src/bin/lua_guardian.rs"
+
+[[bin]]
+name = "tweakloom-profile-custodian"
+path = "src/bin/profile_custodian.rs"
+
+[[bin]]
+name = "tweakloom-runtime-custodian"
+path = "src/bin/runtime_custodian.rs"
+
+# Owner-local session host: the owner's own program against one held process.
+[[bin]]
+name = "tweakloom-own-host"
+path = "src/bin/own_host.rs"
+
+[[bin]]
+name = "tweakloom-recoverable-target-fixture"
+path = "tests/fixtures/recoverable-target.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[bin]]
+name = "tweakloom-owned-target-fixture"
+path = "tests/fixtures/owned-target.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[test]]
+name = "recoverable_target_process"
+path = "tests/recoverable_target_process.rs"
+required-features = ["owned-fixture"]
+
+[[bin]]
+name = "tweakloom-owned-memory-target"
+path = "tests/fixtures/owned-memory-target.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[test]]
+name = "windows_target_process"
+path = "tests/windows_target_process.rs"
+required-features = ["owned-fixture"]
+
+[[test]]
+name = "runner_process"
+path = "tests/runner_process.rs"
+required-features = ["owned-fixture"]
+
+[[test]]
+name = "owner_host_process"
+path = "tests/owner_host_process.rs"
+required-features = ["owned-fixture"]
+
+[[bin]]
+name = "tweakloom-durable-runtime-fixture"
+path = "tests/fixtures/durable-runtime-service.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[test]]
+name = "durable_runtime_process"
+path = "tests/durable_runtime_process.rs"
+required-features = ["owned-fixture"]
+
+[[test]]
+name = "broker_process"
+path = "tests/broker_process.rs"
+required-features = ["owned-fixture"]
+
+[[bin]]
+name = "tweakloom-owned-broker-fixture"
+path = "tests/fixtures/broker-service.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[bin]]
+name = "tweakloom-owned-process-observer"
+path = "tests/fixtures/owned-process-observer.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[bin]]
+name = "tweakloom-owned-custody-fixture"
+path = "tests/fixtures/profile-custody.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[bin]]
+name = "tweakloom-owned-runtime-fixture"
+path = "tests/fixtures/runtime-owner-service.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[bin]]
+name = "tweakloom-owned-runtime-observer"
+path = "tests/fixtures/runtime-owner-observer.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[test]]
+name = "profile_custody_process"
+path = "tests/profile_custody_process.rs"
+required-features = ["owned-fixture"]
+
+[[test]]
+name = "broker_disconnect_pressure"
+path = "tests/fixtures/broker-disconnect-pressure.rs"
+required-features = ["owned-fixture"]
+
+[dependencies]
+mlua = { version = "=0.12.2", default-features = false, features = ["lua54", "vendored"] }
+serde = { version = "1.0", features = ["derive"] }
+# Preserve the exact shared JS/Rust f64 value across document/action/snapshot JSON.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", default-features = false, features = [
+    "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem",
+    "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Pipes",
+    "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Diagnostics_Debug", "Win32_Security_Cryptography",
+    "Win32_System_Memory", "Win32_System_IO",
+] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
+# Windows Lua error paths use longjmp across Rust C-unwind callbacks.
+# Keep unwinding; the actual optimized worker tests cover this boundary.
+panic = "unwind"
+[[bin]]
+name = "tweakloom-rain-world-peer-client"
+path = "tests/fixtures/rain-world-peer-client.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+[[test]]
+name = "rain_world_peer_process"
+path = "tests/rain_world_peer_process.rs"
+required-features = ["owned-fixture"]
+[[bin]]
+name = "tweakloom-rain-world-runtime-fixture"
+path = "tests/fixtures/rain-world-runtime-service.rs"
+required-features = ["owned-fixture"]
+test = false
+bench = false
+
+[[test]]
+name = "rain_world_runtime_process"
+path = "tests/rain_world_runtime_process.rs"
+required-features = ["owned-fixture"]

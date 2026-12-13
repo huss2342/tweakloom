@@ -1,0 +1,183 @@
+/* Theme tokens for the desktop shell pages (overlay, first-run page). A copy of the
+   --tl-* token and theme blocks in src/trainerctl/ui/dashboard.css, which the generated
+   pages embed; tests/theme-tokens.test.cjs keeps the two identical. The preloads set
+   data-tl-theme / data-tl-accent / data-tl-art on <html> (desktop/appearance.cjs). */
+:root {
+  color-scheme:dark;
+  --tl-bg:#0e1413;
+  --tl-bg-sunken:#0a0f0e;
+  --tl-surface:#141c1b;
+  --tl-surface-2:#1b2524;
+  --tl-surface-3:#22302e;
+  --tl-line:#2a3836;
+  --tl-line-input:#60756f;
+  --tl-ink:#e6efec;
+  --tl-ink-2:#aebdb8;
+  --tl-ink-3:#8b9c97;
+  --tl-warp:#8bdbc0;
+  --tl-warp-hover:#b1ecd8;
+  --tl-warp-ink:#102b23;
+  --tl-warp-soft:#19302a;
+  --tl-warp-line:#3d6b5d;
+  --tl-weft:#e8b866;
+  --tl-weft-soft:#302615;
+  --tl-weft-line:#6b5326;
+  --tl-madder:#f08a7c;
+  --tl-madder-soft:#361d1a;
+  --tl-madder-line:#6e3b34;
+  --tl-focus:#c9f5e6;
+  --tl-font-ui:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --tl-font-display:"Segoe UI Variable Display","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+  --tl-font-mono:"Cascadia Mono","Cascadia Code",Consolas,ui-monospace,"SFMono-Regular",monospace;
+  --tl-text-xs:12px;
+  --tl-text-sm:13px;
+  --tl-text-md:14px;
+  --tl-text-lg:16px;
+  --tl-text-xl:20px;
+  --tl-text-2xl:24px;
+  --tl-text-3xl:32px;
+  --tl-space-1:4px;
+  --tl-space-2:8px;
+  --tl-space-3:12px;
+  --tl-space-4:16px;
+  --tl-space-5:20px;
+  --tl-space-6:24px;
+  --tl-space-8:32px;
+  --tl-space-12:48px;
+  --tl-radius-xs:4px;
+  --tl-radius-sm:6px;
+  --tl-radius-md:10px;
+  --tl-radius-lg:14px;
+  --tl-shadow-float:0 12px 32px rgba(0,0,0,.45),0 0 0 1px var(--tl-line);
+  --tl-dur-fast:120ms;
+  --tl-dur:200ms;
+  --tl-ease:cubic-bezier(.2,.7,.2,1);
+}
+
+/* Art surfaces: pills over cover art, the hero/now-playing wash and the hover lift. */
+:root {
+  --tl-on-art:color-mix(in srgb,var(--tl-bg-sunken) 86%,transparent);
+  --tl-on-art-line:color-mix(in srgb,var(--tl-ink) 18%,transparent);
+  --tl-theme-warp:#8bdbc0;
+  --tl-art-wash:.58;
+  --tl-shadow-lift:0 14px 28px rgba(0,0,0,.42);
+}
+
+/* User themes. The desktop preload sets data-tl-theme / data-tl-accent / data-tl-art on
+   <html> before first paint (desktop/appearance.cjs); no attribute means the default
+   "Tweakloom" night loom above. Every preset keeps WCAG AA for ink, ink-2, ink-3, warp,
+   weft and madder on bg/surface/surface-2/surface-3, 3:1 for input lines and focus. */
+:root[data-tl-theme=midnight] {
+  --tl-bg:#000000;
+  --tl-bg-sunken:#000000;
+  --tl-surface:#0a0c0c;
+  --tl-surface-2:#121515;
+  --tl-surface-3:#1b1f1f;
+  --tl-line:#262c2b;
+  --tl-line-input:#5f6b68;
+  --tl-ink:#eef3f1;
+  --tl-ink-2:#b0bbb7;
+  --tl-ink-3:#8f9a96;
+  --tl-warp-ink:#06140f;
+  --tl-warp-soft:#0d221c;
+  --tl-warp-line:#2f5c4f;
+  --tl-weft-soft:#201807;
+  --tl-weft-line:#5e4720;
+  --tl-madder-soft:#2a1210;
+  --tl-madder-line:#5f312b;
+  --tl-art-wash:.5;
+}
+:root[data-tl-theme=light] {
+  color-scheme:light;
+  --tl-bg:#eef2f0;
+  --tl-bg-sunken:#e2e8e5;
+  --tl-surface:#ffffff;
+  --tl-surface-2:#f5f8f6;
+  --tl-surface-3:#e5ece9;
+  --tl-line:#d0dad6;
+  --tl-line-input:#7b8c86;
+  --tl-ink:#13201c;
+  --tl-ink-2:#3b4a45;
+  --tl-ink-3:#53625c;
+  --tl-warp:#17735a;
+  --tl-warp-hover:#0f5c47;
+  --tl-warp-ink:#ffffff;
+  --tl-warp-soft:#dcefe7;
+  --tl-warp-line:#86bfa9;
+  --tl-weft:#865600;
+  --tl-weft-soft:#f7ecd6;
+  --tl-weft-line:#d4b06c;
+  --tl-madder:#b3261e;
+  --tl-madder-soft:#fbe4e1;
+  --tl-madder-line:#e0a098;
+  --tl-focus:#0f5c47;
+  --tl-on-art:color-mix(in srgb,var(--tl-surface) 90%,transparent);
+  --tl-theme-warp:#17735a;
+  --tl-art-wash:.42;
+  --tl-shadow-float:0 12px 32px rgba(19,32,28,.18),0 0 0 1px var(--tl-line);
+  --tl-shadow-lift:0 14px 28px rgba(19,32,28,.2);
+}
+:root[data-tl-theme=ember] {
+  --tl-bg:#15110f;
+  --tl-bg-sunken:#0f0c0a;
+  --tl-surface:#1c1714;
+  --tl-surface-2:#241e1a;
+  --tl-surface-3:#2e2621;
+  --tl-line:#3a302a;
+  --tl-line-input:#7a6a60;
+  --tl-ink:#f3ebe5;
+  --tl-ink-2:#c4b5aa;
+  --tl-ink-3:#a39286;
+  --tl-theme-warp:#ffa66b;
+  --tl-warp:#ffa66b;
+  --tl-warp-hover:#ffc39b;
+  --tl-warp-ink:#2a1406;
+  --tl-warp-soft:#33200f;
+  --tl-warp-line:#7a4a26;
+  --tl-weft:#f0d170;
+  --tl-weft-soft:#2f2810;
+  --tl-weft-line:#6b5c25;
+  --tl-madder:#ff8597;
+  --tl-madder-soft:#3a1a1f;
+  --tl-madder-line:#7a3540;
+  --tl-focus:#ffd9bf;
+}
+:root[data-tl-theme=arctic] {
+  --tl-bg:#0d131b;
+  --tl-bg-sunken:#090e14;
+  --tl-surface:#121a24;
+  --tl-surface-2:#19222e;
+  --tl-surface-3:#212c3a;
+  --tl-line:#2a3646;
+  --tl-line-input:#627287;
+  --tl-ink:#e6eef7;
+  --tl-ink-2:#aebccc;
+  --tl-ink-3:#8b9aac;
+  --tl-theme-warp:#8fd0ff;
+  --tl-warp:#8fd0ff;
+  --tl-warp-hover:#b8e1ff;
+  --tl-warp-ink:#0a2236;
+  --tl-warp-soft:#15273a;
+  --tl-warp-line:#34597a;
+  --tl-madder:#f59a8f;
+  --tl-madder-soft:#33191a;
+  --tl-madder-line:#6e3b38;
+  --tl-focus:#cdeaff;
+}
+/* Accent override: replaces the theme's warp family on every theme. */
+:root[data-tl-accent=mint] { --tl-warp:#8bdbc0; --tl-warp-hover:#b1ecd8; --tl-warp-ink:#102b23; }
+:root[data-tl-accent=ice] { --tl-warp:#8fd0ff; --tl-warp-hover:#b8e1ff; --tl-warp-ink:#0a2236; }
+:root[data-tl-accent=violet] { --tl-warp:#c3a6ff; --tl-warp-hover:#dac9ff; --tl-warp-ink:#24154a; }
+:root[data-tl-accent=rose] { --tl-warp:#ff9ec0; --tl-warp-hover:#ffc2d7; --tl-warp-ink:#3d0f22; }
+:root[data-tl-theme=light][data-tl-accent=mint] { --tl-warp:#17735a; --tl-warp-hover:#0f5c47; --tl-warp-ink:#ffffff; }
+:root[data-tl-theme=light][data-tl-accent=ice] { --tl-warp:#0b67a6; --tl-warp-hover:#08508a; --tl-warp-ink:#ffffff; }
+:root[data-tl-theme=light][data-tl-accent=violet] { --tl-warp:#6a45c4; --tl-warp-hover:#5534a6; --tl-warp-ink:#ffffff; }
+:root[data-tl-theme=light][data-tl-accent=rose] { --tl-warp:#b02a5e; --tl-warp-hover:#8f1f4b; --tl-warp-ink:#ffffff; }
+:root:is([data-tl-accent=mint],[data-tl-accent=ice],[data-tl-accent=violet],[data-tl-accent=rose]) {
+  --tl-warp-soft:color-mix(in srgb,var(--tl-warp) 14%,var(--tl-bg));
+  --tl-warp-line:color-mix(in srgb,var(--tl-warp) 45%,var(--tl-bg));
+  --tl-focus:var(--tl-warp-hover);
+}
+:root[data-tl-theme=light]:is([data-tl-accent=mint],[data-tl-accent=ice],[data-tl-accent=violet],[data-tl-accent=rose]) {
+  --tl-warp-soft:color-mix(in srgb,var(--tl-warp) 10%,var(--tl-surface));
+}

@@ -1,0 +1,71 @@
+# Source, build scripts and fictional fixtures belong in Git.
+# Keep downloaded content, user files and generated output local.
+
+# --- Workspace-container material: sync scratch + original research mirror ---
+.sync/
+research-mirror/
+.recovery/
+# Bulk local application data travels with folder copies, never with source Git.
+/data/
+/app/
+/Tweakloom.exe
+
+# --- Machine-local configuration and game-install links ---
+**/local/
+*.lnk
+
+# --- Secrets and signing material ---
+.env
+.env.*
+*.key
+*.pem
+.workbench/keys/
+
+# --- Workbench generated output and local state ---
+.workbench/
+# Trainers people add to a game (+ Add trainer or Explorer), including old store leftovers.
+/Trainers/
+/Mods/
+/starter-trainers/
+/Labs/
+*.[cC][tT]
+*.[dD][lL][lL]
+*.[eE][xX][eE]
+*.tweakloom-mod
+*.pmtiles
+*.mbtiles
+*.msix
+*.appinstaller
+*.bundle
+*.sqlite
+*.sqlite3
+*.db
+
+# --- Private raw evidence: logs, dumps, crash data, screenshots ---
+**/crash-evidence/
+**/review-evidence/
+*.log
+*.dmp
+*.dump
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Node ---
+node_modules/
+
+# --- Shared Rust trainer host (normal local Cargo output) ---
+/apps/trainer-host/target/
+
+# --- OS noise ---
+Thumbs.db
+desktop.ini
+.DS_Store

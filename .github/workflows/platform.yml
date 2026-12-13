@@ -1,0 +1,164 @@
+name: Tweakloom checks
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tweakloom-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trainer-host:
+    name: Rust/Lua host / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    env:
+      RUSTUP_HOME: ${{ github.workspace }}/.workbench/rust-toolchains
+      CARGO_HOME: ${{ github.workspace }}/.workbench/rust-cargo
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.workbench/trainer-host-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy --no-self-update
+      - name: Check host formatting
+        run: cargo +1.99.0 fmt --manifest-path apps/trainer-host/Cargo.toml --all -- --check
+      - name: Check included Lua lifecycle formatting
+        run: rustfmt +1.99.0 --edition 2024 --check apps/trainer-host/src/windows_lua_lifetime.rs
+      - name: Lint the offline owner host and shared library
+        run: cargo +1.99.0 clippy --locked --manifest-path apps/trainer-host/Cargo.toml --lib --bin tweakloom-own-host -- -D warnings
+      - name: Test portable library units
+        if: runner.os == 'Linux'
+        run: cargo +1.99.0 test --locked --manifest-path apps/trainer-host/Cargo.toml --lib
+      - name: Test owner host and local broker units
+        if: runner.os == 'Windows'
+        run: >-
+          cargo +1.99.0 test --locked --manifest-path apps/trainer-host/Cargo.toml --lib --
+          owner_host:: owner_target:: pipe_relay:: claims:: locations:: engine:: broker::
+      - name: Test Lua, broker and Cheat Engine bridge
+        run: >-
+          cargo +1.99.0 test --locked --manifest-path apps/trainer-host/Cargo.toml
+          --test broker --test broker_execution_fence --test broker_timing --test broker_unresolved
+          --test ce_bridge_lua --test declare --test engine --test model
+      - name: Test owner host and pipe relay with owned processes
+        if: runner.os == 'Windows'
+        run: >-
+          cargo +1.99.0 test --locked --manifest-path apps/trainer-host/Cargo.toml --features owned-fixture
+          --test owner_host_process --test pipe_relay_process --test runner_process --test windows_target_process
+      - name: Build optimized offline owner host
+        run: cargo +1.99.0 build --locked --release --manifest-path apps/trainer-host/Cargo.toml --bin tweakloom-own-host
+      - name: Install pinned RustSec audit tool
+        run: cargo +1.99.0 install cargo-audit --version 0.22.2 --locked --root .workbench/rust-audit-tools
+      - name: Audit locked dependencies against current RustSec database
+        run: ./.workbench/rust-audit-tools/bin/cargo-audit audit --file apps/trainer-host/Cargo.lock --db .workbench/rust-advisory-db --deny warnings
+  workbench:
+    name: Windows desktop
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      electron_config_cache: ${{ github.workspace }}/.workbench/electron-cache
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.workbench/playwright-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+          cache: npm
+          cache-dependency-path: apps/workbench/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - name: Install verified portable maintenance wheels
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes -r tools/maintenance-requirements.txt
+      - name: Install Workbench Python test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Install locked desktop dependencies
+        id: dependencies
+        working-directory: apps/workbench
+        run: npm ci
+      - name: Install the locked Electron binary before tests
+        working-directory: apps/workbench
+        run: npx --no-install install-electron
+      - name: Prepare isolated maintenance runtime for fixtures
+        run: |
+          New-Item -ItemType Directory -Path app
+          python tools/prepare_maintenance.py
+      - name: Install isolated browser test runtime
+        working-directory: apps/workbench
+        run: npx --no-install playwright install chromium
+      - name: Test Workbench native and package policy
+        working-directory: apps/workbench
+        run: npm test
+      - name: Test relocated Windows entries with an empty PATH
+        working-directory: apps/workbench
+        run: npm run test:portable
+      - name: Test Workbench browser and Electron flows
+        working-directory: apps/workbench
+        run: npm run test:ui
+      - name: Package and smoke-test the hardened Workbench desktop
+        working-directory: apps/workbench
+        run: |
+          $fixture = Join-Path $env:GITHUB_WORKSPACE '.workbench/workbench-package-fixture'
+          python tests/render-library-fixture.py $fixture
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run package:windows -- --desktop-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run smoke:hardened -- (Join-Path $fixture '.workbench')
+      - name: Audit locked desktop dependencies
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        working-directory: apps/workbench
+        run: npm audit
+  python:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.workbench/playwright-cache
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+      - name: Install locked Workbench browser test dependencies
+        working-directory: apps/workbench
+        run: npm ci --ignore-scripts
+      - name: Install Chromium headless shell and Linux host dependencies
+        if: runner.os == 'Linux'
+        working-directory: apps/workbench
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Install Chromium headless shell for Windows
+        if: runner.os == 'Windows'
+        working-directory: apps/workbench
+        run: npx --no-install playwright install --only-shell chromium
+      - name: Install test and build dependencies
+        run: python -m pip install -e ".[dev]" build
+      - name: Run offline Python tests with fictional fixtures
+        run: python -m pytest tests/ -q -p no:cacheprovider
+      - name: Build wheel in an isolated build environment
+        run: python -m build --wheel
+      - name: Smoke test the installed wheel outside the checkout
+        run: python tools/smoke_wheel.py dist

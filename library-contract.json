@@ -1,0 +1,516 @@
+{
+  "contract": "tweakloom-library-sync",
+  "version": "1.4",
+  "generated_by": "trainerctl.library_contract",
+  "network": "Tweakloom makes no network requests; downloads happen only through Sync (.sync).",
+  "pattern_syntax": "'/'-separated relative paths; '*' = one segment, '**' = one or more segments, '{id}','{tag}','{hex2}','{sha256}','{ext}' = placeholders (see placeholders); all else literal",
+  "placeholders": {
+    "id": "[A-Za-z0-9_-]{1,128}",
+    "tag": "(?:[0-9A-Fa-f]{10}|unknown)",
+    "hex2": "[0-9a-f]{2}",
+    "sha256": "[0-9a-f]{64}",
+    "ext": "[a-z0-9]{1,8}"
+  },
+  "library": {
+    "root": "data/library",
+    "layout_versions": [
+      1
+    ],
+    "sync_writes": [
+      {
+        "writer": "harvest",
+        "pattern": "_meta/catalog_raw.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/images_index.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/map_images_index.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/maps_index.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/cheats_all.csv"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/cheats_selected.csv"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-state.sqlite"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-state.sqlite-wal"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-state.sqlite-shm"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-state.sqlite-journal"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-manifest.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-failures.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-interrupted.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-runs/*"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/master-harvest.lock"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/art-sync-latest.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/library-sync.guard"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/library-sync-completeness.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/library-sync-before.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/library-sync-audit.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/scrub-ledger.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_meta/scrub-report.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/game.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/trainer.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/blueprint.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/images.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/cheats.csv"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/binaries/Trainer_{id}_{tag}.dll"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "games/{id}/{id}/lua/Artifact_{id}_{tag}.wlc"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "titles/{id}/images.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/metadata.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/content.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/categories.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/tile-manifest.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/images.json"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/pins.geojson"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/thumbnail.webp"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/assets/*"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "maps/{id}/{id}/tiles/**"
+      },
+      {
+        "writer": "harvest",
+        "pattern": "_assets/images/{hex2}/{sha256}.{ext}"
+      },
+      {
+        "writer": "covers",
+        "pattern": "covers/index.json"
+      },
+      {
+        "writer": "covers",
+        "pattern": "covers/.fetch.lock"
+      },
+      {
+        "writer": "covers",
+        "pattern": "covers/{id}/*"
+      }
+    ],
+    "sync_directories": [
+      "games",
+      "maps",
+      "titles",
+      "_meta"
+    ],
+    "temporary_files": "a writer may create *.part files beside an allowed destination and removes them",
+    "change_marker": "_meta/library-sync-completeness.json",
+    "deletes": "Sync deletes only its own temporary files and its own _meta/master-harvest.lock"
+  },
+  "protected": [
+    {
+      "pattern": "data/library/_runtime/**",
+      "owner": "trainerlib runtime, imported by tools/import_trainer_runtime.py"
+    },
+    {
+      "pattern": "data/library/_meta/os-blocked-artifacts.json",
+      "owner": "owner policy: artifacts Windows blocked (Sync reads it only)"
+    },
+    {
+      "pattern": "Trainers/**",
+      "owner": "trainers people add with + Add trainer"
+    },
+    {
+      "pattern": ".workbench/**",
+      "owner": "app state: settings, favorites, layouts, aliases, sessions, staging, generated catalog"
+    },
+    {
+      "pattern": "app/**",
+      "owner": "the prepared app runtime"
+    },
+    {
+      "pattern": "src/**",
+      "owner": "Tweakloom source"
+    },
+    {
+      "pattern": "tools/**",
+      "owner": "Tweakloom tools"
+    },
+    {
+      "pattern": "apps/**",
+      "owner": "Tweakloom app sources"
+    },
+    {
+      "pattern": "docs/**",
+      "owner": "Tweakloom documentation"
+    },
+    {
+      "pattern": "tests/**",
+      "owner": "Tweakloom tests"
+    },
+    {
+      "pattern": "Tweakloom.exe",
+      "owner": "the app launcher"
+    },
+    {
+      "pattern": "library-contract.json",
+      "owner": "this contract"
+    }
+  ],
+  "user_stores": [
+    {
+      "pattern": ".workbench/library-preferences.json",
+      "what": "favorites, hidden controls and saved values (controls-store.cjs)"
+    },
+    {
+      "pattern": ".workbench/mod-layouts.json",
+      "what": "control order and layouts (controls-store.cjs)"
+    },
+    {
+      "pattern": ".workbench/desktop-profile/appearance.json",
+      "what": "theme and appearance (appearance.cjs)"
+    },
+    {
+      "pattern": ".workbench/desktop-profile/window-chrome.json",
+      "what": "window size and pin state (window-chrome.cjs)"
+    },
+    {
+      "pattern": ".workbench/desktop-profile/art-accent.json",
+      "what": "cached art accent colors (art-accent.cjs)"
+    },
+    {
+      "pattern": ".workbench/desktop-profile/game-aliases.json",
+      "what": "alternative game names, plus game-aliases.damaged-*.json copies"
+    },
+    {
+      "pattern": ".workbench/desktop-profile/**",
+      "what": "the Electron profile (cookies off, local storage)"
+    },
+    {
+      "pattern": ".workbench/native-sessions/current.json",
+      "what": "trainer session restore journal"
+    },
+    {
+      "pattern": ".workbench/native-sessions/start-timings.json",
+      "what": "trainer start timings"
+    },
+    {
+      "pattern": ".workbench/cheat-engine.json",
+      "what": "where the owner's Cheat Engine is (mods-ipc.cjs)"
+    },
+    {
+      "pattern": ".workbench/title-identities/registry.json",
+      "what": "stable title IDs that favorites and covers depend on"
+    },
+    {
+      "pattern": ".workbench/mirror.toml",
+      "what": "machine-local library settings"
+    },
+    {
+      "pattern": ".workbench/state.sqlite3",
+      "what": "port intent records"
+    },
+    {
+      "pattern": ".workbench/library-refresh.json",
+      "what": "refresh receipt (smart refresh)"
+    },
+    {
+      "pattern": ".workbench/mirror-catalog/**",
+      "what": "generated catalog and pages (written only by Refresh Library)"
+    },
+    {
+      "pattern": ".workbench/authoring-staging/**",
+      "what": "in-app authoring staging"
+    },
+    {
+      "pattern": ".workbench/mod-staging/**",
+      "what": "+ Add trainer staging"
+    },
+    {
+      "pattern": "Trainers/**",
+      "what": "trainers people add with + Add trainer"
+    }
+  ],
+  "app_reads": [
+    {
+      "pattern": "_meta/catalog_raw.json",
+      "producer": "harvest",
+      "what": "catalog index (mirror_catalog)"
+    },
+    {
+      "pattern": "_meta/scrub-ledger.json",
+      "producer": "harvest",
+      "what": "scrub ledger: upstream<->scrubbed hashes, per authorisation"
+    },
+    {
+      "pattern": "_meta/maps_index.json",
+      "producer": "harvest",
+      "what": "map list (mirror_catalog)"
+    },
+    {
+      "pattern": "_meta/images_index.json",
+      "producer": "harvest",
+      "what": "artwork index (mirror_catalog)"
+    },
+    {
+      "pattern": "_meta/master-harvest.lock",
+      "producer": "harvest",
+      "what": "a harvest is writing: refresh refuses"
+    },
+    {
+      "pattern": "_meta/library-sync.guard",
+      "producer": "harvest",
+      "what": "the sync lease"
+    },
+    {
+      "pattern": "titles/{id}/images.json",
+      "producer": "harvest",
+      "what": "title artwork"
+    },
+    {
+      "pattern": "games/{id}/{id}/game.json",
+      "producer": "harvest",
+      "what": "game identity; native trainer start needs it"
+    },
+    {
+      "pattern": "games/{id}/{id}/trainer.json",
+      "producer": "harvest",
+      "what": "trainer metadata and controls"
+    },
+    {
+      "pattern": "games/{id}/{id}/images.json",
+      "producer": "harvest",
+      "what": "game artwork"
+    },
+    {
+      "pattern": "games/{id}/{id}/binaries/Trainer_{id}_{tag}.dll",
+      "producer": "harvest",
+      "what": "trainer package for the trainerlib runtime"
+    },
+    {
+      "pattern": "maps/{id}/{id}/tile-manifest.json",
+      "producer": "harvest",
+      "what": "map tiles"
+    },
+    {
+      "pattern": "maps/{id}/{id}/content.json",
+      "producer": "harvest",
+      "what": "map content"
+    },
+    {
+      "pattern": "maps/{id}/{id}/categories.json",
+      "producer": "harvest",
+      "what": "map categories"
+    },
+    {
+      "pattern": "maps/{id}/{id}/images.json",
+      "producer": "harvest",
+      "what": "map pin images"
+    },
+    {
+      "pattern": "maps/{id}/{id}/thumbnail.webp",
+      "producer": "harvest",
+      "what": "map thumbnail"
+    },
+    {
+      "pattern": "maps/{id}/{id}/assets/*",
+      "producer": "harvest",
+      "what": "map pin and label images"
+    },
+    {
+      "pattern": "maps/{id}/{id}/tiles/**",
+      "producer": "harvest",
+      "what": "map tiles"
+    },
+    {
+      "pattern": "_assets/images/{hex2}/{sha256}.{ext}",
+      "producer": "harvest",
+      "what": "shared artwork"
+    },
+    {
+      "pattern": "covers/index.json",
+      "producer": "covers",
+      "what": "saved Steam art"
+    },
+    {
+      "pattern": "covers/{id}/*",
+      "producer": "covers",
+      "what": "Steam covers, hero and logo"
+    },
+    {
+      "pattern": "_runtime/trainerlib/**",
+      "producer": "app",
+      "what": "trainerlib runtime"
+    },
+    {
+      "pattern": "_meta/os-blocked-artifacts.json",
+      "producer": "owner",
+      "what": "artifacts Windows blocked"
+    },
+    {
+      "pattern": "titles/{id}/title.json",
+      "producer": "legacy",
+      "what": "titles no longer in the catalog (optional)"
+    },
+    {
+      "pattern": "_meta/genres.json",
+      "producer": "legacy",
+      "what": "genre names (optional)"
+    }
+  ],
+  "leases": {
+    "library_sync": {
+      "path": "data/library/_meta/library-sync.guard",
+      "lock": "os-byte-0",
+      "max_bytes": 1,
+      "created_by": "harvest",
+      "deleted": "never",
+      "child_env": "TWEAKLOOM_SYNC_LEASE_PID",
+      "held_by": "Sync for its whole workflow; Refresh Library and a standalone cover fetch take it too"
+    },
+    "cover_fetch": {
+      "path": "data/library/covers/.fetch.lock",
+      "lock": "os-byte-0",
+      "max_bytes": 4096,
+      "created_by": "covers",
+      "deleted": "never",
+      "harvest": "probe only; refuse while held"
+    },
+    "harvest_writer": {
+      "path": "data/library/_meta/master-harvest.lock",
+      "lock": "exclusive-create",
+      "created_by": "harvest",
+      "deleted": "by its owner only (nonce checked)",
+      "refresh": "refuses while present"
+    }
+  },
+  "after_sync": {
+    "python": "app/maintenance/python/python.exe",
+    "pythonpath": "src",
+    "lease_env": "TWEAKLOOM_SYNC_LEASE_PID",
+    "refresh": {
+      "tool": "tools/refresh_library.py",
+      "args": [
+        "--after-sync",
+        "--json"
+      ]
+    },
+    "library_page": {
+      "tool": "tools/refresh_library.py",
+      "args": [
+        "--after-sync",
+        "--library-page",
+        "--json"
+      ]
+    },
+    "order": [
+      "refresh",
+      "covers",
+      "library_page when covers changed"
+    ],
+    "result": "one JSON line on stdout: {\"ok\": true} or {\"ok\": false, \"code\": CODE}",
+    "exit_codes": {
+      "0": "ok",
+      "3": "stopped (SYNC_LEASE_MISSING, SYNC_ACTIVE, NO_CATALOG, REFRESH_FAILED)",
+      "4": "partial (REFRESH_PARTIAL)"
+    }
+  },
+  "runtimes": {
+    "python": "app/maintenance/python/python.exe",
+    "node": "app/maintenance/node.exe",
+    "pythonpath": "src"
+  }
+}
