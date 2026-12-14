@@ -837,6 +837,9 @@ def test_legitimate_selected_game_with_over_256_dirs_and_20000_virtual_entries_i
 
 def test_configured_tiny_positive_total_budget_still_fails_closed(fixture, monkeypatch):
     monkeypatch.setattr(target, 'MAX_DISCOVERY_SECONDS', 1e-9)
+    # The actual clock may not tick during discovery, especially on Windows.
+    ticks = iter((0.0, 1e-6))
+    monkeypatch.setattr(target, 'time', SimpleNamespace(monotonic=lambda: next(ticks, 1e-6)))
     error(discover(fixture), 'DISCOVERY_INCOMPLETE')
 
 

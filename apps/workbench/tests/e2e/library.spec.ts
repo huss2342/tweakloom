@@ -143,10 +143,12 @@ test('library destinations keep installations, manual controls and maps discover
 });
 
 test('empty installed library explains detection and links back to all maps', async () => {
+  const emptySteam = path.join(emptyFixture, 'steam');
+  await mkdir(path.join(emptySteam, 'steamapps'), { recursive: true });
   const app = await electron.launch({
     args: ['desktop/main.cjs', `--workbench=${path.join(emptyFixture, '.workbench')}`, '--view=my-games'],
     env: { ...process.env, TWEAKLOOM_WORKBENCH_USER_DATA_DIR: path.join(emptyFixture, 'profile'),
-      TWEAKLOOM_WORKBENCH_TEST_STEAM_ROOTS: '[]' },
+      TWEAKLOOM_WORKBENCH_TEST_STEAM_ROOTS: JSON.stringify([emptySteam]) },
   });
   try {
     const page = await app.firstWindow();

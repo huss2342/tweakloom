@@ -46,9 +46,11 @@ def ready(tmp_path):
 def build(root, *args):
     # No external build prerequisites. A reuse path must work with empty PATH.
     shell = Path(os.environ['SystemRoot'], 'System32/WindowsPowerShell/v1.0/powershell.exe')
+    # This fixture launches Windows PowerShell even when CI runs pytest from PowerShell 7.
+    env = {**os.environ, 'PATH': '', 'PSModulePath': str(shell.parent / 'Modules')}
     return subprocess.run([str(shell), '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                            '-File', str(root / 'tools/start_tweakloom.ps1'), 'build', *args],
-                          cwd=root.parent, env={**os.environ, 'PATH': ''},
+                          cwd=root.parent, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
 
 
