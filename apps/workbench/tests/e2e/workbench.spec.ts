@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { electron } from './quiet-electron';
-import { copyFile, link, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, link, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createPackage } from '@electron/asar';
 import { flipFuses, getCurrentFuseWire, FuseState, FuseV1Options, FuseVersion } from '@electron/fuses';
@@ -265,13 +265,45 @@ test('a missing artifact explains how to generate it instead of failing', async 
   const fixtureRoot = await fixture({ dashboard: false });
   const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile);
   try {
-    await expect(page.locator('h1')).toHaveText('Nothing to display yet');
+    await expect(page.locator('h1')).toHaveText('Set up your library');
     await expect(page.locator('pre')).toContainText('python -m trainerctl dashboard');
     expect(await titleMatches(app, /^Dashboard — /)).toMatch(/no such file|ENOENT/i);
     const build = page.getByRole('button', { name: 'Build local library' });
     await build.click();
-    await expect(page.getByRole('status')).toContainText('Could not build the library.');
+    await expect(page.getByRole('status')).toContainText('directly in data/library');
     await expect(build).toBeEnabled();
+    await app.evaluate(({ shell }) => {
+      (globalThis as any).libraryFolderOpens = [];
+      shell.openPath = async (folder) => {
+        (globalThis as any).libraryFolderOpens.push(folder);
+        return '';
+      };
+    });
+    const openFolder = page.getByRole('button', { name: 'Open library folder' });
+    const folder = path.join(fixtureRoot.root, 'data', 'library');
+    const opened = () => app.evaluate(() => (globalThis as any).libraryFolderOpens as string[]);
+    expect(await opened()).toEqual([]);
+    await openFolder.click();
+    await expect(page.getByRole('status')).toContainText('Copy your library files here');
+    expect(await opened()).toEqual([folder]);
+    expect((await stat(folder)).isDirectory()).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('first launch opens the offline downloads shell with a blank datapack address', async () => {
+  const fixtureRoot = await fixture({ catalog: false, dashboard: false });
+  const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile, ['--view=my-games']);
+  try {
+    expect(await page.evaluate(() => 'tweakloomDatapacks' in window)).toBe(false);
+    await page.getByRole('button', { name: 'Get trainers and maps' }).click();
+    await expect(page).toHaveURL('tweakloom-shell://startup/datapacks.html');
+    await expect(page.getByRole('heading', { name: 'Manage downloads' })).toBeVisible();
+    await expect(page.getByLabel('Datapack URL')).toHaveValue('');
+    expect(await page.evaluate(() => 'tweakloomStartup' in window)).toBe(false);
+    await page.getByRole('button', { name: 'Back to library' }).click();
+    await expect(page.getByRole('heading', { name: 'Set up your library' })).toBeVisible();
   } finally {
     await app.close();
   }
@@ -331,7 +363,7 @@ test('hardened asar package shows the first-run page with file protocol privileg
     });
     try {
       const page = await app.firstWindow();
-      await expect(page.locator('h1')).toHaveText('Nothing to display yet');
+      await expect(page.locator('h1')).toHaveText('Set up your library');
       // The button is revealed by missing.js through the startup bridge, so both loaded.
       const build = page.getByRole('button', { name: 'Build local library' });
       await expect(build).toBeVisible();
@@ -363,7 +395,7 @@ test('a view that is not an HTML document is refused', async () => {
   await writeFile(path.join(fixtureRoot.dir, 'dashboard.html'), 'MZ\x90\x00 not a page');
   const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile);
   try {
-    await expect(page.locator('h1')).toHaveText('Nothing to display yet');
+    await expect(page.locator('h1')).toHaveText('Set up your library');
     expect(await titleMatches(app, /not an HTML document/)).toMatch(/^Dashboard — /);
   } finally {
     await app.close();

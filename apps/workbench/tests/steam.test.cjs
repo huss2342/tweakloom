@@ -53,7 +53,22 @@ test('another scan replaces removed installations instead of retaining generated
   await install(steam, '20', 'Current machine game');
   assert.deepEqual((await discoverInstalledGames({ steamRoots: [steam] })).games,
     [{ app_id: '20', name: 'Current machine game', store: 'Steam' }]);
-  assert.deepEqual((await discoverInstalledGames({ steamRoots: [] })).games, []);
+  const unavailable = await discoverInstalledGames({ steamRoots: [] });
+  assert.deepEqual(unavailable.games, []);
+  assert.equal(unavailable.complete, false);
+});
+
+test('only a readable empty Steam library qualifies as a complete empty scan', async (t) => {
+  const { root, steam } = await fixture(t);
+  const empty = await discoverInstalledGames({ steamRoots: [steam] });
+  assert.equal(empty.complete, true);
+  assert.deepEqual(empty.games, []);
+  const unplugged = path.join(root, 'Unavailable Library').replaceAll('\\', '\\\\');
+  await fs.writeFile(path.join(steam, 'steamapps', 'libraryfolders.vdf'),
+    `"libraryfolders" { "1" { "path" "${unplugged}" } }`);
+  const partial = await discoverInstalledGames({ steamRoots: [steam] });
+  assert.equal(partial.complete, false);
+  assert.deepEqual(partial.games, []);
 });
 
 test('malformed, mismatched, missing and traversing installations never become installed claims', async (t) => {

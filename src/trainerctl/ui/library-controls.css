@@ -31,6 +31,7 @@
 .trainer-panel > .compatibility-note { order:2; }
 .trainer-panel .trainer-actions { order:3; }
 .trainer-panel > p:not(.compatibility-note) { order:4; flex-basis:100%; }
+.trainer-panel > .mod-pack-warning { order:4; }
 .trainer-phase:empty { display:none; }
 .trainer-actions { display:flex; flex-wrap:wrap; gap:var(--tl-space-2); margin-left:auto; }
 .trainer-actions button { min-width:128px; }

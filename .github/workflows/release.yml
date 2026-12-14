@@ -1,0 +1,231 @@
+name: Stage Tweakloom release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release version, for example v0.2.0
+        required: true
+        type: string
+      create_draft:
+        description: Create an unpublished GitHub Release after both builds pass
+        default: false
+        type: boolean
+
+permissions: {}
+
+concurrency:
+  group: tweakloom-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Validate release version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ${#RELEASE_TAG} -gt 32 || ! $RELEASE_TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Use a release version such as v0.2.0.' >&2
+            exit 1
+          fi
+
+  windows:
+    needs: validate
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      electron_config_cache: ${{ github.workspace }}/.workbench/electron-cache
+      RUSTUP_HOME: ${{ github.workspace }}/.workbench/rust-toolchains
+      CARGO_HOME: ${{ github.workspace }}/.workbench/rust-cargo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          architecture: x64
+          cache: npm
+          cache-dependency-path: apps/workbench/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+          architecture: x64
+      - name: Prepare the pinned native toolchain
+        shell: pwsh
+        run: |
+          $ide = Join-Path $env:ProgramFiles 'Microsoft Visual Studio/2022/Enterprise'
+          $compiler = Join-Path $ide 'VC/Tools/MSVC/14.37.32822/bin/Hostx64/x64/cl.exe'
+          if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
+            $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/setup.exe'
+            $setup = Start-Process -FilePath $installer -Wait -PassThru -WindowStyle Hidden -ArgumentList @(
+              'modify', '--channelId', 'VisualStudio.17.Release', '--installPath', ('"' + $ide + '"'),
+              '--add', 'Microsoft.VisualStudio.Component.VC.14.37.17.7.x86.x64', '--quiet', '--norestart')
+            if ($setup.ExitCode -notin 0, 3010 -or !(Test-Path -LiteralPath $compiler -PathType Leaf)) {
+              throw "Pinned MSVC 14.37.32822 unavailable. Installer exit code $($setup.ExitCode)."
+            }
+          }
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.0 --profile minimal --no-self-update
+      - name: Install the pinned maintenance dependencies
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes -r tools/maintenance-requirements.txt
+      - name: Install the locked desktop dependencies
+        working-directory: apps/workbench
+        run: npm ci
+      - name: Test first launch and relocation
+        working-directory: apps/workbench
+        run: npm run test:portable
+      - name: Build and harden the portable app
+        working-directory: apps/workbench
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          npm version ($env:RELEASE_TAG.Substring(1)) --no-git-tag-version --allow-same-version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run package:windows
+      - name: Verify the relocated Windows build with fictional content
+        run: python tools/portable_smoke.py
+      - name: Assemble and hash the Windows ZIP
+        shell: pwsh
+        run: |
+          $out = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'tweakloom-windows-release') -Force
+          $asset = Join-Path $out.FullName 'Tweakloom-windows-x64.zip'
+          python tools/release_windows.py $asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Tweakloom-windows-x64.zip" | Set-Content -Encoding ascii ("$asset.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: |
+            ${{ runner.temp }}/tweakloom-windows-release/Tweakloom-windows-x64.zip
+            ${{ runner.temp }}/tweakloom-windows-release/Tweakloom-windows-x64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  linux:
+    needs: validate
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.22.3'
+          architecture: x64
+          cache: npm
+          cache-dependency-path: apps/workbench/package-lock.json
+      - name: Install locked desktop dependencies
+        working-directory: apps/workbench
+        run: npm ci
+      - name: Test Linux local mod handling
+        working-directory: apps/workbench
+        run: node --test tests/linux-store.test.cjs
+      - name: Install headless display and Electron dependencies
+        working-directory: apps/workbench
+        run: |
+          npx --no-install playwright install-deps chromium
+          sudo apt-get install -y xvfb x11-utils xauth
+      - name: Package the Linux app
+        working-directory: apps/workbench
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
+          npm run package:linux
+      - name: Verify the packaged Linux app
+        working-directory: apps/workbench
+        run: xvfb-run -a npm run smoke:linux
+      - name: Hash the Linux archive
+        working-directory: .workbench/release
+        run: |
+          asset='Tweakloom-linux-x64.tar.gz'
+          test -s "$asset"
+          test "$(stat -c '%s' "$asset")" -lt 2147483648
+          stage="$RUNNER_TEMP/tweakloom-linux-release"
+          mkdir -- "$stage"
+          cp -- "$asset" "$stage/"
+          sha256sum "$asset" > "$stage/$asset.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-release
+          path: |
+            ${{ runner.temp }}/tweakloom-linux-release/Tweakloom-linux-x64.tar.gz
+            ${{ runner.temp }}/tweakloom-linux-release/Tweakloom-linux-x64.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  verify:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-release
+          path: assets
+      - name: Verify both assets and write combined checksums
+        working-directory: assets
+        run: |
+          for asset in Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz; do
+            read -r expected filename < "$asset.sha256"
+            expected=${expected%$'\r'}
+            filename=${filename%$'\r'}
+            [[ "$expected" =~ ^[0-9a-f]{64}$ && "$filename" == "$asset" ]]
+            actual=$(sha256sum "$asset")
+            [[ "${actual%% *}" == "$expected" ]]
+          done
+          sha256sum Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-release-assets
+          path: |
+            assets/Tweakloom-windows-x64.zip
+            assets/Tweakloom-linux-x64.tar.gz
+            assets/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    if: inputs.create_draft
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release-assets
+          path: assets
+      - name: Create an unpublished release with verified assets
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          sha256sum --strict --check SHA256SUMS.txt
+          refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$RELEASE_TAG" <<< "$refs"; then
+            echo 'That Git tag already exists. Use a fresh release version.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tweakloom $RELEASE_TAG" \
+            --draft --generate-notes

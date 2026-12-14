@@ -561,8 +561,8 @@ def test_an_added_single_file_mod_declares_itself_and_is_hash_checked(tmp_path):
         added_project(folder, 'fiction', 'kit', 'Field Kit', [{**files[0], 'sha256': '0' * 64}], describe=describer())
     assert changed.value.code == 'MOD_CHANGED'
     # A single dropped file keeps its own name when it is the mod's only top-level Lua file.
-    (folder / 'mod.lua').rename(folder / 'field-kit.lua')
-    named = [{**files[0], 'path': 'field-kit.lua'}]
+    (folder / 'mod.lua').rename(folder / 'field-kit.LUA')
+    named = [{**files[0], 'path': 'field-kit.LUA'}]
     assert added_project(folder, 'fiction', 'kit', 'Field Kit', named, describe=describer())['codeFirst']
     (folder / 'extra.lua').write_bytes(b'return {}\n')
     two = named + [{'path': 'extra.lua', 'sha256': hashlib.sha256(b'return {}\n').hexdigest(), 'bytes': 1}]

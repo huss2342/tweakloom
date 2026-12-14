@@ -19,7 +19,11 @@ foreach ($directory in $directories) {
     }
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
 }
-$vcvars = 'C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Auxiliary/Build/vcvars64.bat'
+$vc = @('Community', 'Enterprise') | ForEach-Object { Join-Path $env:ProgramFiles "Microsoft Visual Studio/2022/$_/VC" } |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Tools/MSVC/14.37.32822') -PathType Container } |
+    Select-Object -First 1
+if (!$vc) { throw 'Installed Visual Studio 2022 MSVC 14.37.32822 is required.' }
+$vcvars = Join-Path $vc 'Auxiliary/Build/vcvars64.bat'
 if (-not (Test-Path -LiteralPath $vcvars)) { throw 'Installed pinned MSVC 14.37 is required; no installation is performed.' }
 $sources = @()
 if ($Fixtures -or $UnitsOnly) { $sources += Join-Path $PSScriptRoot 'tests/unit.cpp'; $sources += Join-Path $PSScriptRoot 'tests/io.cpp' }
@@ -28,7 +32,8 @@ if ($Fixtures) { $sources += Join-Path $PSScriptRoot 'tests/window.cpp' }
 foreach ($literal in @($vcvars, $buildRoot, $fixtureRoot) + $sources) {
     if ($literal -match '["%\r\n&|<>^!]') { throw 'Unsupported shell metacharacter in concrete build path.' }
 }
-$commands = @("@call `"$vcvars`" -vcvars_ver=14.37 >nul", 'if errorlevel 1 exit /b 1')
+$commands = @("@call `"$vcvars`" -vcvars_ver=14.37 >nul", 'if errorlevel 1 exit /b 1',
+    'if not "%VCToolsVersion%"=="14.37.32822" exit /b 1')
 $flags = '/nologo /std:c++17 /W4 /WX /O2 /MT /EHsc /DUNICODE /D_UNICODE /guard:cf'
 if ($Fixtures -or $UnitsOnly) {
     $commands += "cl $flags `"$PSScriptRoot/tests/unit.cpp`" /Fe:`"$fixtureRoot/decision-tests.exe`" /Fo:`"$fixtureRoot/unit.obj`" /link /DYNAMICBASE /NXCOMPAT /GUARD:CF"

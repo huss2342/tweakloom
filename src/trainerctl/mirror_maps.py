@@ -24,7 +24,9 @@ from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
 from .catalog_publication import sha256_file
+from .datapacks import MAP_JSON_MAX_BYTES
 from .files import PlainDirectories, atomic_write_utf8, reject_link, require_plain_path
+from .library_layout import DATAPACK_DIR
 from .mirror_browser import DASHBOARD_CSS, STYLE as LIBRARY_STYLE, _file_base, _relative_link, _script_hash
 from .mirror_map_tiles import MapTileError, effective_tile_source, extract_pmtiles
 from .mirror_catalog import (
@@ -47,7 +49,7 @@ PMTILES_ARCHIVE = f"{TILES_DIRNAME}/map.pmtiles"
 
 # The mirror bounds every file these pages read; these caps exist so that one
 # pathological source file cannot produce a page nobody can open.
-MAX_JSON_BYTES = 32 * 1024 * 1024
+MAX_JSON_BYTES = MAP_JSON_MAX_BYTES
 MAX_PINS = 20000
 MAX_CATEGORIES = 400
 MAX_ZOOM = 26
@@ -484,7 +486,7 @@ def _read_json(path: Path, touched: list | None = None):
             return json.load(handle)
     except FileNotFoundError:
         return None
-    except (OSError, ValueError, TypeError) as error:
+    except (OSError, ValueError, TypeError, RecursionError) as error:
         if touched is not None and isinstance(error, OSError):
             touched.append(None)
         return None
@@ -530,7 +532,7 @@ def _pin_image_path(value: object) -> str | None:
         return None
 
 
-def _image_index(payload: object) -> dict[str, str]:
+def _image_index(payload: object, *, package_dir: str = '') -> dict[str, str]:
     """The map's own download log: image path -> mirror-relative local path."""
     records = payload.get("images") if isinstance(payload, dict) else payload
     index: dict[str, str] = {}
@@ -541,6 +543,10 @@ def _image_index(payload: object) -> dict[str, str]:
         local = _text(record.get("path"), 600)
         if not key or not local or _unsafe(key, local):
             continue
+        if package_dir:
+            if not local.startswith('assets/') or not PIN_IMAGE_EXTENSION.search(local):
+                continue
+            local = f'{package_dir}/{local}'
         index.setdefault(key, local)
     return index
 
@@ -862,16 +868,16 @@ def _map_payload(catalog: MirrorCatalog, row: dict, mirror_root: Path,
     def read(name):
         return _read_json(directory / name, touched) if directory else None
 
-    reads = {name: read(name) for name in (PINS_NAME, CATEGORIES_NAME, IMAGES_NAME)}
-    pins = _pin_rows(reads[PINS_NAME], _image_index(reads[IMAGES_NAME]), root, touched)
-    categories, subcategories = _category_rows(reads[CATEGORIES_NAME], pins)
-
     relative = ""
     if directory is not None:
         try:
             relative = directory.resolve().relative_to(root.resolve()).as_posix()
         except (OSError, ValueError):
             relative = ""
+    reads = {name: read(name) for name in (PINS_NAME, CATEGORIES_NAME, IMAGES_NAME)}
+    package_dir = relative if relative.startswith(DATAPACK_DIR + '/objects/') else ''
+    pins = _pin_rows(reads[PINS_NAME], _image_index(reads[IMAGES_NAME], package_dir=package_dir), root, touched)
+    categories, subcategories = _category_rows(reads[CATEGORIES_NAME], pins)
     coverage = str(row.get("coverage_kind") or "")
     manifest = read("tile-manifest.json")
     content = read("content.json")

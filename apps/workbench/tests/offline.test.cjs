@@ -74,13 +74,15 @@ test('the default session and every later session are locked', () => {
 });
 
 test('main locks the network as soon as the app is ready, before any window or partition', () => {
-  const source = read('main.cjs');
-  const ready = source.indexOf('await app.whenReady();');
-  const locked = source.indexOf('lockNetwork({ app, session });');
-  assert.ok(ready > 0 && locked > ready, 'locked after ready');
-  for (const later of ["session.fromPartition('tweakloom-workbench'", 'new BrowserWindow(']) {
-    const index = source.indexOf(later);
-    assert.ok(index > locked, `${later} comes after the lock`);
+  for (const [file, partition] of [['main.cjs', 'tweakloom-workbench'], ['linux-main.cjs', 'tweakloom-linux']]) {
+    const source = read(file);
+    const ready = source.indexOf('await app.whenReady();');
+    const locked = source.indexOf('lockNetwork({ app, session });');
+    assert.ok(ready > 0 && locked > ready, `${file}: locked after ready`);
+    for (const later of [`session.fromPartition('${partition}'`, 'new BrowserWindow(']) {
+      const index = source.indexOf(later);
+      assert.ok(index > locked, `${file}: ${later} comes after the lock`);
+    }
   }
 });
 
@@ -94,6 +96,7 @@ test('session filters with their own rules stay stricter than the offline filter
   }
   const known = new Map([
     ['main.cjs', "callback({ cancel: !details.url.startsWith('file:') && !shellAsset(details.url) });"],
+    ['linux-main.cjs', 'callback({ cancel: !ASSETS.has(details.url) });'],
     ['controls-overlay.cjs', 'callback({ cancel: !overlayAsset(details.url) });'],
   ]);
   for (const [name, text] of filters) {

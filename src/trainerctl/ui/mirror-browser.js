@@ -76,7 +76,8 @@ const genreIds = (raw) => {
 };
 const genreList = (raw) => genreIds(raw).filter((id) => Object.hasOwn(D.genres, id)).map((id) => D.genres[id]);
 const mapsFor = (id) => Object.hasOwn(D.maps, id) ? D.maps[id] : [];
-const hasMods = (row) => row[6] > 0;
+const datapackTrainers = new Set(Array.isArray(D.datapack_trainers) ? D.datapack_trainers : []);
+const hasMods = (row) => row[6] > 0 || datapackTrainers.has(row[0]);
 const hasMaps = (row) => mapsFor(row[0]).length > 0;
 function contentType(row) {
   if (hasMods(row)) return hasMaps(row) ? 'mods-and-maps' : 'mods-only';
@@ -299,7 +300,16 @@ function settleInstalled(result) {
     if (!result || result.complete !== true || !Array.isArray(result.games)) throw new Error('Incomplete scan');
     const key = (name) => name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const names = new Map();
+    const managed = new Set(Array.isArray(D.datapack_titles) ? D.datapack_titles : []);
+    const managedIds = new Map();
     D.titles.forEach(row => {
+      if (managed.has(row[0])) {
+        for (const id of D.steam_app_ids?.[row[0]] || []) {
+          if (typeof id !== 'string' || !/^[1-9][0-9]{0,9}$/.test(id)) continue;
+          managedIds.set(id, managedIds.has(id) && managedIds.get(id) !== row[0] ? null : row[0]);
+        }
+        return;
+      }
       const normalized = key(row[1]);
       names.set(normalized, [...(names.get(normalized) || []), row[0]]);
     });
@@ -312,7 +322,8 @@ function settleInstalled(result) {
       if (seen.has(game.app_id)) continue;
       seen.add(game.app_id);
       const matches = names.get(key(game.name)) || [];
-      const stableId = matches.length === 1 ? matches[0] : null;
+      const stableId = managedIds.has(game.app_id) ? managedIds.get(game.app_id)
+        : (matches.length === 1 ? matches[0] : null);
       games.push({ app_id: game.app_id, name: game.name, store: game.store, stable_id: stableId });
     }
     D.installed = games;
@@ -1123,7 +1134,10 @@ function renderHome(section) {
       summary.textContent = plural(rows.length, 'installed game');
       summary.hidden = unavailable;
     }
-    if (mine && !(D.installed || []).length) {
+    if (!D.titles.length && bridge) {
+      emptyTitle.textContent = 'Your library is empty';
+      emptyDescription.textContent = 'Use View › Open library folder to add library files, then choose View › Refresh local library.';
+    } else if (mine && !(D.installed || []).length) {
       emptyTitle.textContent = 'No Steam games detected';
       emptyDescription.textContent = bridge ? 'Install a game through Steam, then rescan.'
         : 'Install a game through Steam, then refresh your library.';

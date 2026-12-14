@@ -31,9 +31,9 @@ from prepare_maintenance import ROOT, copy_plain, mkdir_plain, plain, publish, s
 NATIVE_SOURCES = ('apps/trainerlib-host', 'apps/trainer-input')
 # Written by test runs inside the source folders; never read by the MSVC build.
 GENERATED_DIRECTORIES = frozenset({'__pycache__', '.pytest_cache'})
-VCVARS_ROOT = Path('C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Auxiliary/Build')
 VCVARS = {'x64': 'vcvars64.bat', 'x86': 'vcvarsamd64_x86.bat'}
 TOOLSET = '14.37'
+TOOLSET_VERSION = '14.37.32822'
 TOOLCHAIN_ENV = ('VCToolsVersion', 'VCToolsInstallDir', 'WindowsSdkDir', 'WindowsSDKVersion', 'UCRTVersion',
                  'VSCMD_ARG_HOST_ARCH', 'VSCMD_ARG_TGT_ARCH', 'INCLUDE', 'LIB', 'LIBPATH')
 CACHE_SCHEMA = 1
@@ -176,9 +176,16 @@ def _toolchain_files(environment, architecture):
 
 def native_toolchain(stage):
     """The exact pinned toolchain the build scripts get from vcvars, per architecture."""
+    vs_2022 = Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Microsoft Visual Studio/2022'
+    for edition in ('Community', 'Enterprise'):
+        vc = vs_2022 / edition / 'VC'
+        if (vc / 'Tools/MSVC' / TOOLSET_VERSION).is_dir():
+            break
+    else:
+        raise ValueError(f'Installed MSVC {TOOLSET_VERSION} is required')
     runs = {}
     for architecture, script in VCVARS.items():
-        vcvars = plain(VCVARS_ROOT / script)
+        vcvars = plain(vc / 'Auxiliary/Build' / script)
         batch = stage / f'toolchain-{architecture}.cmd'
         for literal in (vcvars, batch):
             if any(character in str(literal) for character in '"%\r\n&|<>^!'):
@@ -205,7 +212,7 @@ def native_toolchain(stage):
         variables = dict(line.split('=', 1) for line in lines if '=' in line and not line.startswith('='))
         environment = {key: variables.get(key) for key in TOOLCHAIN_ENV}
         if (any(value is None for value in environment.values())
-                or not environment['VCToolsVersion'].startswith(TOOLSET + '.')
+                or environment['VCToolsVersion'] != TOOLSET_VERSION
                 or environment['VSCMD_ARG_TGT_ARCH'] != architecture):
             raise ValueError(f'Unexpected MSVC environment for {architecture}')
         identity[architecture] = {

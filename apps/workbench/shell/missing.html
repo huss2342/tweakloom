@@ -8,7 +8,7 @@
       content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="color-scheme" content="dark" />
-    <title>Tweakloom Workbench — nothing to display yet</title>
+    <title>Set up your library — Tweakloom</title>
     <script defer src="missing.js"></script>
     <link rel="stylesheet" href="theme.css" />
     <style>
@@ -65,9 +65,15 @@
       }
       .lede {
         max-width: 52ch;
-        margin: 0 0 28px;
+        margin: 0 0 22px;
         color: var(--ink-2);
       }
+      .setup-steps {
+        margin: 0 0 24px;
+        padding-left: 24px;
+      }
+      .setup-steps li + li { margin-top: 8px; }
+      .setup-actions { display: flex; flex-wrap: wrap; gap: 10px; }
       button {
         min-height: 40px;
         padding: 8px 18px;
@@ -80,6 +86,8 @@
         transition: background-color 120ms cubic-bezier(.2,.7,.2,1);
       }
       button:hover { background: var(--warp-hover); border-color: var(--warp-hover); }
+      .secondary { color: var(--ink); border-color: var(--line-input); background: var(--surface); }
+      .secondary:hover { color: var(--ink); border-color: var(--warp); background: var(--sunken); }
       button:disabled { cursor: progress; opacity: .7; }
       button:focus-visible, summary:focus-visible {
         outline: 2px solid var(--focus);
@@ -169,13 +177,21 @@
   <body>
     <main data-state="idle">
       <p class="wordmark"><svg viewBox="0 0 40 48" fill="none" aria-hidden="true"><path d="M7 5h10v10h16v9H17v11a4 4 0 0 0 4 4h12v9H21C12 48 7 43 7 35V24H0v-9h7V5Z" fill="currentColor"/><path d="M23 0h10v9H23z" fill="currentColor"/></svg>tweakloom</p>
-      <h1>Nothing to display yet</h1>
-      <p class="lede" id="lede">Build your local library to start editing mods and adding games.</p>
-      <button id="refresh-library" type="button" hidden>Build local library</button>
+      <h1>Set up your library</h1>
+      <p class="lede" id="lede">Tweakloom shows trainers and maps from library files you obtain separately.</p>
+      <ol class="setup-steps" id="setup-steps">
+        <li>Open the library folder. If your library came in an archive, extract it first.</li>
+        <li>Copy the library contents into that folder, then select <strong>Build local library</strong>.</li>
+      </ol>
+      <div class="setup-actions">
+        <button id="open-downloads" type="button" hidden>Get trainers and maps</button>
+        <button id="open-library" class="secondary" type="button" hidden>Open library folder</button>
+        <button id="refresh-library" class="secondary" type="button" hidden>Build local library</button>
+      </div>
       <div class="loom" aria-hidden="true"><span class="knot"></span></div>
       <p id="refresh-status" role="status"></p>
       <details id="developer-steps">
-        <summary>Rebuild the developer dashboard</summary>
+        <summary>Developer dashboard</summary>
         <p>Run from the repository root:</p>
         <pre><code>$env:PYTHONPATH = 'src'
 python -m trainerctl dashboard</code></pre>

@@ -61,6 +61,26 @@ async function records(root) {
     .map(async name => JSON.parse(await fs.readFile(path.join(folder, name), 'utf8'))));
 }
 
+test('a managed table uses its exact object and cannot name another trainer folder', async t => {
+  const root = await projectRoot(t), ce = createCeFakes();
+  const modId = 'dp-' + 'a'.repeat(40);
+  const relative = `data/library/_datapacks/objects/${'b'.repeat(64)}/trainer/${modId}/fixture.ct`;
+  const installed = path.join(root, relative);
+  await fs.mkdir(path.dirname(installed), { recursive: true });
+  await fs.writeFile(installed, TABLE);
+  const result = toolResult();
+  const runner = group(root, { result, ce });
+  const start = () => runner.start({ titleId: 'fiction', variantId: '20', engine: 'ce', modId });
+  result.project.table.path = relative.replace(modId, 'dp-' + 'c'.repeat(40));
+  await assert.rejects(start(), error => error.code === 'TOOL_FAILED');
+  assert.equal(ce.children.length, 0);
+  result.project.table.path = relative;
+  assert.equal((await start()).mods[0].modId, modId);
+  const session = path.dirname(ce.children[0].args[0]);
+  assert.deepEqual(await fs.readFile(path.join(session, 'table.CT')), TABLE);
+  await runner.stop();
+});
+
 test('a table mod starts in the owner\'s Cheat Engine, switches entries, and stop undoes and closes it', async t => {
   const root = await projectRoot(t), ce = createCeFakes();
   const runner = group(root, { ce });

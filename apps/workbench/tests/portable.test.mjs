@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { fixtureTempDirectory } from './fixture-temp.cjs';
 import path from 'node:path';
 import { ROOT } from '../scripts/local-output.mjs';
 
 for (const outer of [false, true]) {
-  test(`${outer ? 'Outer' : 'Standalone'} entry launches its relocated runtime with an empty PATH`,
+  test(`${outer ? 'Outer' : 'Standalone'} entry creates a fresh workspace and launches its relocated runtime with an empty PATH`,
     { skip: process.platform !== 'win32' }, async (t) => {
     await verifyLauncher(t, outer);
   });
@@ -26,7 +26,7 @@ async function verifyLauncher(t, outer) {
   const filename = 'Tweakloom Workbench.exe';
   const runtime = path.join(location, runtimeLayout, filename);
   await mkdir(path.dirname(runtime), { recursive: true });
-  await mkdir(path.join(location, pagesLayout));
+  await assert.rejects(stat(path.join(location, pagesLayout)), { code: 'ENOENT' });
   const source = path.join(copied, 'Fixture.cs');
   await writeFile(source, `using System; using System.IO;
 class Fixture { static void Main(string[] args) {
@@ -54,6 +54,7 @@ new string[] { Environment.CurrentDirectory, string.Join("|",args) }); }}
     const workspace = path.join(location, pagesLayout);
     const expectedArgs = [`--workbench=${workspace}`, ...args].join('|');
     await run(entry, args, { ...options, cwd: copied, env: { ...process.env, PATH: '' } });
+    assert.ok((await stat(workspace)).isDirectory());
     let lines;
     const deadline = Date.now() + 10000;
     do {

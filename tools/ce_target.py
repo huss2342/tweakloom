@@ -1,8 +1,8 @@
 """Print a Cheat Engine table's controls and a read-only target snapshot.
 
 One JSON line: {plan, project, target}. ``plan`` is the selected store's
-identity (no trainer, no supported list), ``project`` the added table under
-Trainers/<title>/<mod>/ with one control per labelled entry, ``target`` the exact
+identity (no trainer, no supported list), ``project`` the local or managed table
+with one control per labelled entry, ``target`` the exact
 running instance. Read only: nothing is executed, loaded or written. The
 table runs only later, in the owner's own Cheat Engine, after Cheat Engine
 itself asks the owner (multi-mod C1).
@@ -47,7 +47,8 @@ def project(root: Path, title: str, mod_id: str, *, runnable=_runnable) -> dict:
     try:
         info = runnable(root, title, mod_id)
     except ModStoreError as error:
-        return _failure(error.code if error.code in ('MOD_CHANGED', 'MOD_NOT_ACKNOWLEDGED') else 'MOD_UNAVAILABLE')
+        return _failure(error.code if error.code in ('MOD_CHANGED', 'MOD_NOT_ACKNOWLEDGED', 'MOD_VARIANT')
+                        else 'MOD_UNAVAILABLE')
     if info.get('format') != 'cheat-engine-table':
         return _failure('MOD_FORMAT')
     folder, entry = Path(info['folder']), info['entry']
@@ -87,10 +88,19 @@ def project(root: Path, title: str, mod_id: str, *, runnable=_runnable) -> dict:
 
 def snapshot(root: Path, title: str, variant: str, mod_id: str, *, discover=discover_target,
              runnable=_runnable) -> dict:
+    from trainerctl.mod_store import restrict_trainer_correlations
+
     plan = build_own_plan(root, title, variant)
     if not plan['ok']:
         return {'plan': plan, 'project': plan, 'target': plan}
-    mod = project(Path(root).absolute(), title, mod_id, runnable=runnable)
+
+    def table_for_variant(*args):
+        info = runnable(*args)
+        if 'steam_app_ids' in info:
+            plan['correlationIds'] = restrict_trainer_correlations(info, plan['correlationIds'])
+        return info
+
+    mod = project(Path(root).absolute(), title, mod_id, runnable=table_for_variant)
     return {'plan': plan, 'project': mod, 'target': discover(plan) if mod['ok'] else mod}
 
 
@@ -99,7 +109,7 @@ def main() -> int:
     parser.add_argument('--title', required=True, help='Stable catalog title ID')
     parser.add_argument('--variant', required=True, help='Selected source game ID')
     parser.add_argument('--root', type=Path, default=ROOT, help='Project data root')
-    parser.add_argument('--mod', required=True, help='The added table under Trainers/<title>/')
+    parser.add_argument('--mod', required=True, help='The local or managed table ID')
     args = parser.parse_args()
     result = snapshot(args.root, args.title, args.variant, args.mod)
     sys.stdout.write(json.dumps(result, ensure_ascii=True, allow_nan=False, sort_keys=True,

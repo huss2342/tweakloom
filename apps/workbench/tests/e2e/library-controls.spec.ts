@@ -784,10 +784,11 @@ test.describe('Share a setup', () => {
 // Trainers people add to a game (Trainers/<titleId>/<modId>/). The fake bridge stands in
 // for tools/mod_store.py: it never sees a path, and nothing ever runs.
 const modKey = (mod: string, n: number) => `mod:ark-survival-evolved_${mod}:${n.toString(16).padStart(24, '0')}`;
-type ModsOptions = { runnable?: boolean, acknowledged?: boolean };
+type ModsOptions = { runnable?: boolean, acknowledged?: boolean, extraDllId?: string };
 const installMods = async (page: any, options: ModsOptions = {}) => {
   await page.addInitScript((options: ModsOptions) => {
     const w = window as any;
+    const extraDllId = options.extraDllId || 'extra-trainer';
     const key = (mod: string, n: number) => `mod:ark-survival-evolved_${mod}:${n.toString(16).padStart(24, '0')}`;
     const table = (id: string, name: string) => ({ id, name, format: 'cheat-engine-table', origin: 'third-party',
       status: 'ok', fileCount: 1, bytes: 900, warnings: ['CT_SCRIPTS'], acknowledged: !!options.acknowledged, hosting: null,
@@ -803,7 +804,7 @@ const installMods = async (page: any, options: ModsOptions = {}) => {
       'speed-kit': [{ id: key('speed-kit', 1), name: 'God mode', type: 'toggle', value: null, requested: null, status: 'unknown',
         provenance: 'none', held: false }, { id: key('speed-kit', 2), name: 'Run speed', type: 'number', value: null,
         requested: null, status: 'unknown', provenance: 'none', min: 1, max: 10, step: 0.5, held: false }],
-      'extra-trainer': [{ id: key('extra-trainer', 1), name: 'Extra jump', type: 'toggle', value: null, requested: null,
+      [extraDllId]: [{ id: key(extraDllId, 1), name: 'Extra jump', type: 'toggle', value: null, requested: null,
         status: 'unknown', provenance: 'none' }],
       // Cheat Engine: script entries are switches, value entries numbers it can freeze.
       'field-kit': [{ id: key('field-kit', 1), name: 'Infinite ammo', type: 'toggle', value: null, requested: null,
@@ -811,7 +812,7 @@ const installMods = async (page: any, options: ModsOptions = {}) => {
         value: null, requested: null, status: 'unknown', provenance: 'engine-reported', min: 0, max: 9999, step: 1, held: false }],
     };
     const state = JSON.parse(localStorage.getItem('fixture-mods') || 'null') || {
-      mods: [table('field-kit', 'Field Kit'), ...(options.runnable ? [lua('speed-kit', 'Speed kit'), dll('extra-trainer', 'Extra trainer'),
+      mods: [table('field-kit', 'Field Kit'), ...(options.runnable ? [lua('speed-kit', 'Speed kit'), dll(extraDllId, 'Extra trainer'),
         { id: 'helper', name: 'Helper', format: 'launch-only', origin: 'third-party', status: 'ok', fileCount: 1, bytes: 512,
           warnings: ['LAUNCH_ONLY'], acknowledged: !!options.acknowledged, hosting: null, controls: [] }] : [])],
       found: [{ entry: 'Other.CT', format: 'cheat-engine-table', name: 'Other' }, { entry: 'notes.txt', code: 'MOD_UNRECOGNISED' }],
@@ -1164,7 +1165,7 @@ const installGroupTrainer = (page: any) => page.addInitScript(() => {
     start: async (args: any) => {
       w.fixtureTrainerCalls.push({ kind: 'start', args });
       if (w.fixtureStartFailure) { const message = w.fixtureStartFailure; w.fixtureStartFailure = null; refuse(message); }
-      const modId = args.modId || 'store-trainer';
+      const modId = args.modId === 'store-trainer' && args.engine ? 'added:store-trainer' : args.modId || 'store-trainer';
       const data = JSON.parse(document.getElementById('catalog-data')!.textContent!);
       const controls = args.modId ? (w.fixtureModControls[args.modId] || []).map((control: any) => ({ ...control, modId }))
         : data.mods[args.titleId].filter((row: any) => row[6].variantId === args.variantId)
@@ -1344,6 +1345,55 @@ test.describe('Running trainers together', () => {
     expect((await trainerCalls(page, 'stop')).at(-1)).toEqual({ modId: 'store-trainer' });
     await expect(card.locator('.mod-pack-live')).toHaveText('Running');
     await expect(page.getByRole('button', { name: 'Start trainer' })).toBeEnabled();
+  });
+
+  test('the store’s trainer asks first when an added DLL trainer already runs', async ({ page }) => {
+    await installGroupTrainer(page);
+    await installMods(page, { runnable: true });
+    const added = modCard(page, 'Extra trainer');
+    await added.getByRole('button', { name: 'Start Extra trainer' }).click();
+    await expect(added.locator('.mod-pack-live')).toHaveText('Running');
+    const starts = await trainerCalls(page, 'start');
+    expect(starts).toHaveLength(1);
+    expect(starts[0]).toMatchObject({ engine: 'trainerlib', modId: 'extra-trainer' });
+
+    const start = page.getByRole('button', { name: 'Start trainer', exact: true });
+    const warning = page.locator('.trainer-panel').getByRole('group', { name: 'Run two DLL trainers?' });
+    await start.click();
+    await expect(warning).toContainText('The store’s trainer and Extra trainer may change the same things or crash the game.');
+    await expect(warning.getByRole('button', { name: 'Run both' })).toBeFocused();
+    expect(await trainerCalls(page, 'start')).toEqual(starts);
+    await warning.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(start).toBeFocused();
+    expect(await trainerCalls(page, 'start')).toEqual(starts);
+
+    await start.click();
+    await warning.getByRole('button', { name: 'Run both' }).click();
+    await expect(page.getByRole('button', { name: 'Stop trainer', exact: true })).toBeFocused();
+    await expect(added.locator('.mod-pack-live')).toHaveText('Running');
+    expect(await trainerCalls(page, 'start')).toEqual([...starts, {
+      titleId: starts[0].titleId, variantId: starts[0].variantId,
+    }]);
+  });
+
+  test('a legacy store-trainer folder starts and stops on its own card', async ({ page }) => {
+    await installGroupTrainer(page);
+    await installMods(page, { runnable: true, extraDllId: 'store-trainer' });
+    await page.getByRole('button', { name: 'Start trainer', exact: true }).click();
+    const extra = modCard(page, 'Extra trainer');
+    await extra.getByRole('button', { name: 'Start Extra trainer' }).click();
+    const warning = extra.getByRole('group', { name: 'Run two DLL trainers?' });
+    await expect(warning).toContainText('Extra trainer and the store’s trainer');
+    await warning.getByRole('button', { name: 'Run both' }).click();
+    await expect(extra.locator('.mod-pack-live')).toHaveText('Running');
+    expect((await trainerCalls(page, 'start')).at(-1)).toMatchObject({ engine: 'trainerlib', modId: 'store-trainer' });
+    await addedRow(page, 'Extra jump').getByRole('checkbox', { name: 'Enable Extra jump' }).click();
+    expect((await trainerCalls(page, 'set')).at(-1)).toEqual({ controlId: modKey('store-trainer', 1), value: 1 });
+    await extra.getByRole('button', { name: 'Stop Extra trainer' }).click();
+    expect((await trainerCalls(page, 'stop')).at(-1)).toEqual({ modId: 'added:store-trainer' });
+    await expect(page.getByRole('button', { name: 'Stop trainer', exact: true })).toBeEnabled();
+    await expect(extra.getByRole('button', { name: 'Start Extra trainer' })).toBeEnabled();
   });
 });
 

@@ -165,6 +165,15 @@ def builtin_aliases(path: Path = GAME_ALIASES) -> dict[str, list[str]]:
     return aliases
 
 
+def _metadata_dict(meta: dict, key: str) -> dict:
+    try:
+        value = json.loads(meta.get(key, "{}"))
+    except ValueError:
+        return {}
+    return {name: ids for name, ids in value.items()
+            if isinstance(ids, list) and all(isinstance(app_id, str) for app_id in ids)} if isinstance(value, dict) else {}
+
+
 def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: int = 0,
                    promotions: dict[str, object] | None = None,
                    page_dir: Path | None = None,
@@ -176,6 +185,9 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
     here = Path(page_dir) if page_dir else catalog.out_dir
     with catalog.reading() as connection:
         meta = {row["key"]: row["value"] for row in connection.execute("SELECT key, value FROM meta")}
+        managed_trainers = ([row[0] for row in connection.execute(
+            "SELECT DISTINCT stable_id FROM datapack_trainers ORDER BY stable_id")]
+            if "datapack_trainer_variants" in meta else [])
         generated = meta.get("generated_utc", "")
         mirror_root = str(catalog.mirror_root)
         counts = {key[len("count_"):]: int(value) for key, value in meta.items()
@@ -230,20 +242,29 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
             maps.setdefault(stable_id, []).append(row)
     mods = projects.controls
 
-    # Exact normalized title matching only: editions/sequels must not inherit
-    # another game's mods. Steam app IDs are not the mirror's source-game IDs.
+    # Managed packages use their explicit Steam app IDs. Legacy catalog names
+    # retain exact normalized matching, with no matching by partial title.
     def title_key(name: str) -> str:
         return "".join(c for c in unicodedata.normalize("NFKC", name).casefold() if c.isalnum())
 
     names: dict[str, list[str]] = {}
+    managed_ids = _metadata_dict(meta, "datapack_steam_app_ids")
+    managed_titles = {}
+    ids_by_title = steam_app_ids(Path(mirror_root), page_ids)
+    for stable_id, ids in managed_ids.items():
+        combined = list(dict.fromkeys([*ids_by_title.get(stable_id, []), *ids]))
+        ids_by_title[stable_id] = combined
+        for app_id in combined:
+            managed_titles.setdefault(app_id, set()).add(stable_id)
     for row in titles:
-        names.setdefault(title_key(row[1]), []).append(row[0])
+        if row[0] not in managed_ids:
+            names.setdefault(title_key(row[1]), []).append(row[0])
     if installed_games is None:
         from .installed_games import discover_installed_games
         installed_games = discover_installed_games()
     installed = []
     for game in installed_games:
-        matches = names.get(title_key(game["name"]), [])
+        matches = list(managed_titles.get(game["app_id"], names.get(title_key(game["name"]), [])))
         installed.append({"app_id": game["app_id"], "name": game["name"], "store": game["store"],
                           "stable_id": matches[0] if len(matches) == 1 else None})
 
@@ -254,7 +275,10 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
         "counts": {**counts, "mods": counts.get("cheats", 0)},
         "genres": _genre_names(meta.get("genres_json", "")),
         "titles": title_rows,
-        "steam_app_ids": steam_app_ids(Path(mirror_root), page_ids),
+        "steam_app_ids": ids_by_title,
+        "datapack_titles": list(managed_ids),
+        "datapack_trainers": managed_trainers,
+        "datapack_variants": _metadata_dict(meta, "datapack_trainer_variants"),
         "portraits": {"dir": COVERS_DIR, "file": PORTRAIT_FILE, "ids": portraits},
         "library_art": library_art,
         "aliases": builtin_aliases(),

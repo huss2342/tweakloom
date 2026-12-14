@@ -1,9 +1,9 @@
 """Print an added Lua trainer and a read-only target snapshot for one catalog title.
 
 One JSON line: {plan, project, target}. ``plan`` is the store identity and
-game-version source, ``project`` the trainer's controls, Lua and locations
-(``Trainers/<title>/<trainer>/``, verified against its mod.json and the
-owner's consent), ``target`` the exact running instance. Nothing is executed
+game-version source, ``project`` the local or managed trainer's controls, Lua
+and locations (verified against its mod.json and the owner's consent),
+``target`` the exact running instance. Nothing is executed
 or written. The desktop's own-host preparation is the only caller; the
 owner-local host re-validates everything before attaching.
 """
@@ -49,8 +49,10 @@ def _runnable(root: Path, title: str, mod_id: str) -> dict:
 
 def mod_snapshot(root: Path, title: str, variant: str, mod_id: str, *, discover=discover_target,
                  runnable=_runnable, describe=None) -> dict:
-    """Plan, trainer and discovery for a Lua trainer added under Trainers/<title>/<trainer>/;
+    """Plan, trainer and discovery for a local or managed Lua trainer;
     each later part runs only after the earlier succeeded."""
+    from trainerctl.mod_store import restrict_trainer_correlations
+
     plan = build_own_plan(root, title, variant)
     if not plan['ok']:
         return {'plan': plan, 'project': plan, 'target': plan}
@@ -58,6 +60,8 @@ def mod_snapshot(root: Path, title: str, variant: str, mod_id: str, *, discover=
         info = runnable(root, title, mod_id)
         if info.get('format') != 'tweakloom-lua':
             raise OwnProjectError('MOD_FORMAT')
+        if 'steam_app_ids' in info:
+            plan['correlationIds'] = restrict_trainer_correlations(info, plan['correlationIds'])
         mod = added_project(Path(info['folder']), title, mod_id, info['name'], info['files'],
                             describe=describe or _describer(root))
     except OwnProjectError as error:
@@ -86,7 +90,7 @@ def main() -> int:
     parser.add_argument('--title', required=True, help='Stable catalog title ID')
     parser.add_argument('--variant', required=True, help='Selected source game ID')
     parser.add_argument('--root', type=Path, default=ROOT, help='Project data root')
-    parser.add_argument('--mod', help='The added Lua trainer under Trainers/<title>/ (its folder ID)')
+    parser.add_argument('--mod', help='The local or managed Lua trainer ID')
     parser.add_argument('--build-only', action='store_true',
                         help='Print only {ok, build} for the running game (read-only discovery)')
     args = parser.parse_args()

@@ -1,0 +1,267 @@
+"""Preview and publish fictional datapacks without contacting a real provider."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from test_pack_format import catalog_payload, load_module, metadata, pack_format, publish
+from test_mirror_maps import TINY_WEBP
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def flow(tmp_path):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    companion = load_module("test_datapack_main", "main.py")
+    (tmp_path / "north.json").write_text('{"name":"Fictional North"}', encoding="utf-8")
+    (tmp_path / "south.json").write_text('{"name":"Fictional South"}', encoding="utf-8")
+    (tmp_path / "north-content.json").write_text(
+        '{"mapData":{"metadata":{"tileSource":{"type":"xyz","scheme":"xyz"}}}}', encoding="utf-8")
+    (tmp_path / "north.webp").write_bytes(TINY_WEBP)
+    spec = catalog_payload([
+        {**metadata(), "files": {"map/metadata.json": "north.json", "map/content.json": "north-content.json",
+                                "map/tiles/0/0/0.webp": "north.webp"}},
+        {**metadata(), "id": "sequel-map", "game_id": "sequel", "title": "Fictional Sequel",
+         "steam_app_ids": ["987655"], "files": {"map/metadata.json": "south.json"}},
+    ])
+    feed = tmp_path / "published"
+    key = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+    publish.write_feed(feed, spec, key, source_root=tmp_path)
+    raw = (feed / "catalog.json").read_bytes()
+    catalog = pack_format.verify_catalog(raw)
+    project = tmp_path / "installation"
+    project.mkdir()
+    calls = []
+
+    def read_catalog(url):
+        calls.append(("catalog", url))
+        return raw
+
+    def read_package(_url, row, destination):
+        calls.append(("package", row["id"]))
+        shutil.copyfile(feed / row["path"], destination)
+
+    def run_refresh(root):
+        assert root == project
+        calls.append(("refresh",))
+        return True
+
+    request = {"url": "https://fixture.example/catalog.json", "mode": "installed", "kinds": ["map"],
+               "steam_ids": ["987654"], "scan_complete": True, "fingerprint": catalog["fingerprint"]}
+
+    def command(operation, value=None, **overrides):
+        return companion.execute(project, {**request, **(value or {}), "operation": operation},
+                                 read_catalog=overrides.get("read_catalog", read_catalog),
+                                 read_package=overrides.get("read_package", read_package),
+                                 run_refresh=overrides.get("run_refresh", run_refresh))
+
+    return companion, command, project, calls
+
+
+def test_default_preview_and_apply_download_only_the_matching_game(flow):
+    engine, command, project, calls = flow
+    assert command("sources") == {"ok": True, "sources": []}
+    assert calls == []
+    initial = command("preview", {"fingerprint": ""})
+    assert not initial["trusted"] and not (project / "data").exists()
+    assert [row["id"] for row in initial["actions"]] == ["sample-map"]
+    assert initial["download_bytes"] == initial["actions"][0]["bytes"]
+    assert all(call[0] == "catalog" for call in calls)
+    with pytest.raises(engine.SyncError, match="TRUST_REQUIRED"):
+        command("apply", {"fingerprint": "", "token": initial["token"]})
+    assert not (project / "data").exists()
+
+    applied = command("apply", {"token": initial["token"]})
+    assert applied == {"ok": True, "applied": 1, "preserved": 0, "refreshed": True}
+    assert [call for call in calls if call[0] != "catalog"] == [("package", "sample-map"), ("refresh",)]
+    again = command("preview", {"fingerprint": "", "verify": True})
+    assert again["trusted"] and again["download_bytes"] == 0
+    assert command("sources")["sources"][0]["installed"] == 1
+    assert command("preview", {"mode": "all"})["actions"][0]["id"] == "sequel-map"
+
+
+def test_stale_review_and_bad_archive_leave_existing_library_untouched(flow):
+    engine, command, project, calls = flow
+    manual = project / "Trainers" / "sample"
+    manual.mkdir(parents=True)
+    (manual / "private.txt").write_text("local", encoding="utf-8")
+    reviewed = command("preview")
+    with pytest.raises(engine.SyncError, match="PREVIEW_CHANGED"):
+        command("apply", {"token": reviewed["token"], "steam_ids": ["987655"]})
+    assert all(call[0] == "catalog" for call in calls)
+
+    def corrupt(_url, _row, target):
+        target.write_bytes(b"broken")
+
+    with pytest.raises(engine.SyncError, match="PACKAGE_INVALID"):
+        command("apply", {"token": reviewed["token"]}, read_package=corrupt)
+    assert not (engine.managed_root(project) / "installed.json").exists()
+    assert (manual / "private.txt").read_text(encoding="utf-8") == "local"
+
+
+def test_space_check_refuses_before_downloading_any_archive(flow, monkeypatch):
+    engine, command, project, calls = flow
+    reviewed = command("preview")
+    monkeypatch.setattr(engine.shutil, "disk_usage", lambda _root: SimpleNamespace(free=0))
+    with pytest.raises(engine.SyncError, match="DISK_SPACE"):
+        command("apply", {"token": reviewed["token"]})
+    assert all(call[0] == "catalog" for call in calls)
+    assert not (engine.managed_root(project) / "installed.json").exists()
+
+
+def test_sync_removal_is_explicit_and_reinstall_preserves_changed_bytes(flow):
+    engine, command, project, calls = flow
+    command("apply", {"token": command("preview")["token"]})
+    root = engine.managed_root(project)
+
+    def installed_folder():
+        document = json.loads((root / "installed.json").read_text(encoding="utf-8"))
+        receipt = next(iter(document["sources"].values()))["packages"]["sample-map"]
+        return root / "objects" / receipt["object"]
+
+    original = installed_folder()
+    changes = {"steam_ids": [], "verify": True}
+    assert command("preview", {**changes, "scan_complete": False})["removal_suggestions"] == []
+    absent = command("preview", changes)
+    assert absent["removal_suggestions"] == ["sample-map"] and not absent["actions"]
+    (original / "map/metadata.json").write_text("my version", encoding="utf-8")
+    repair = {**changes, "repairs": ["sample-map"]}
+    command("apply", {**repair, "token": command("preview", repair)["token"]})
+    repaired = installed_folder()
+    assert repaired != original
+    assert (original / "map/metadata.json").read_text(encoding="utf-8") == "my version"
+    remove = {**changes, "removals": ["sample-map"]}
+    before_removal = len([call for call in calls if call[0] == "package"])
+    result = command("apply", {**remove, "token": command("preview", remove)["token"]})
+    assert result["applied"] == 1 and result["preserved"] == 0
+    assert len([call for call in calls if call[0] == "package"]) == before_removal
+    assert not repaired.exists() and original.exists()
+
+
+def test_unchanged_sync_retries_an_interrupted_library_refresh(flow):
+    _engine, command, _project, calls = flow
+    first = command("apply", {"token": command("preview")["token"]}, run_refresh=lambda _root: False)
+    assert first["applied"] == 1 and not first["refreshed"]
+    retry = command("preview")
+    assert retry["refresh_pending"] and retry["actions"] == []
+    assert command("apply", {"token": retry["token"]})["refreshed"]
+    assert not command("preview")["refresh_pending"]
+    assert [call for call in calls if call[0] == "package"] == [("package", "sample-map")]
+
+
+def test_saved_source_can_remove_without_contacting_a_retired_provider(flow):
+    _engine, command, _project, calls = flow
+    command("apply", {"token": command("preview")["token"]})
+    calls.clear()
+    local = {"offline": True, "removals": ["sample-map"]}
+    reviewed = command("preview", local)
+    assert reviewed["trusted"] and reviewed["download_bytes"] == 0 and calls == []
+    outcome = command("apply", {**local, "token": reviewed["token"]})
+    assert outcome["applied"] == 1 and calls == [("refresh",)]
+
+
+def test_an_old_signing_key_cannot_automatically_regain_trust_at_a_rotated_url(flow):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    engine, command, project, _calls = flow
+    original = command("preview")
+    command("apply", {"token": original["token"]})
+    source = project.parent / "published"
+    previous = pack_format.verify_catalog((source / "catalog.json").read_bytes())
+    rotated = pack_format.sign_catalog(
+        catalog_payload([row for row in previous["packages"] if row["id"] == "sequel-map"]),
+        Ed25519PrivateKey.generate(),
+    )
+
+    def catalog(_url):
+        return rotated
+
+    new_key = pack_format.verify_catalog(rotated)["fingerprint"]
+    change = {"fingerprint": new_key, "mode": "all"}
+    accepted = command("preview", change, read_catalog=catalog)
+    command("apply", {**change, "token": accepted["token"]}, read_catalog=catalog)
+    old = command("preview", {"fingerprint": ""})
+    assert old["key_changed"] and not old["trusted"]
+    with pytest.raises(engine.SyncError, match="TRUST_REQUIRED"):
+        command("apply", {"fingerprint": "", "token": old["token"]})
+
+
+def test_a_removed_version_cannot_be_published_again_with_changed_bytes(flow):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    engine, command, project, _calls = flow
+    command("apply", {"token": command("preview")["token"]})
+    removal = {"offline": True, "removals": ["sample-map"]}
+    command("apply", {**removal, "token": command("preview", removal)["token"]})
+    spec = catalog_payload([{**metadata(), "files": {"map/metadata.json": "south.json"}}])
+    spec["revision"] = 2
+    revised = project.parent / "changed"
+    key = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+    publish.write_feed(revised, spec, key, source_root=project.parent)
+    with pytest.raises(engine.SyncError, match="CATALOG_ROLLBACK"):
+        command("preview", read_catalog=lambda _url: (revised / "catalog.json").read_bytes())
+
+
+def test_signed_install_and_removal_refresh_the_offline_my_games_page(flow, monkeypatch):
+    engine, command, project, calls = flow
+    shutil.copytree(ROOT / "src/trainerctl", project / "src/trainerctl", ignore=shutil.ignore_patterns("__pycache__"))
+    (project / "tools").mkdir()
+    shutil.copyfile(ROOT / "tools/refresh_library.py", project / "tools/refresh_library.py")
+    steam = project / "fictional-steam"
+    apps = steam / "steamapps"
+    for app_id, name in [("987654", "Renamed Fictional Game"), ("987656", "Fictional Game")]:
+        (apps / "common" / app_id).mkdir(parents=True)
+        (apps / f"appmanifest_{app_id}.acf").write_text(
+            f'"AppState" {{ "appid" "{app_id}" "name" "{name}" "installdir" "{app_id}" }}', encoding="utf-8")
+    # Only redirect the scanner's default root. The fixture runs the real Steam
+    # manifest parser, companion pipeline and offline repository refresh.
+    (project / "src/sitecustomize.py").write_text(
+        'from pathlib import Path\nfrom trainerctl import installed_games\n'
+        f'installed_games._default_steam_roots = lambda: [Path({str(steam)!r})]\n', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(project / "src"))
+    page = project / ".workbench/mirror-catalog/browser.html"
+    run_subprocess = engine.subprocess.run
+
+    def checked_refresh(argv, **kwargs):
+        # The portable app uses an interpreter directly. A Windows venv's
+        # launcher inserts a process between this test and the lease reader.
+        python = getattr(sys, "_base_executable", argv[0]) if sys.platform == "win32" else argv[0]
+        completed = run_subprocess([python, *argv[1:]], **kwargs)
+        assert completed.returncode == 0, (completed.stdout, completed.stderr)
+        return completed
+
+    monkeypatch.setattr(engine.subprocess, "run", checked_refresh)
+
+    def page_catalog():
+        match = re.search(r'<script type="application/json" id="catalog-data">(.*?)</script>',
+                          page.read_text(encoding="utf-8"), re.S)
+        return json.loads(match[1])
+
+    reviewed = command("preview")
+    assert [row["id"] for row in reviewed["actions"]] == ["sample-map"]
+    assert not page.exists()
+    assert command("apply", {"token": reviewed["token"]}, run_refresh=engine.refresh)["refreshed"]
+    assert [call for call in calls if call[0] == "package"] == [("package", "sample-map")]
+    data = page_catalog()
+    title, = data["datapack_titles"]
+    assert {game["app_id"]: game["stable_id"] for game in data["installed"]} == {"987654": title, "987656": None}
+    name, _slug, url, *_ = data["maps"][title][0]
+    assert name == "Fictional North" and url and (page.parent / url).is_file()
+
+    calls.clear()
+    remove = {"offline": True, "removals": ["sample-map"]}
+    token = command("preview", remove)["token"]
+    result = command("apply", {**remove, "token": token}, run_refresh=engine.refresh)
+    assert result["refreshed"] and result["applied"] == 1 and calls == []
+    data = page_catalog()
+    assert data["maps"] == {} and data["datapack_titles"] == []
+    assert all(game["stable_id"] is None for game in data["installed"])

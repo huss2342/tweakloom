@@ -2,11 +2,16 @@
 
 Double-click **Tweakloom.exe** at the project root. On a fresh checkout, run
 **[build.cmd](../../build.cmd)** first (close Tweakloom while it builds). With no
-library pages yet, the app offers **Build local library**.
+library pages yet, choose **Get trainers and maps** for a publisher’s datapack URL
+or **Open library folder** for a library you already have. Fetch the catalog,
+review the selected games and sizes, and confirm to download. Open **View › Manage
+downloads** for subsequent installs, reinstalls, and removals.
 
-Put a compatible library obtained separately into `data/library/` before
-building the local library. A source checkout starts without trainer packages,
-Cheat Engine tables, maps, or library artwork.
+Choose **Open library folder** to open `data/library/`. Copy the contents of a
+compatible library obtained separately into that folder, then choose **Build
+local library**. The app opens **My Games** when the build finishes. A source
+checkout starts without trainer packages, Cheat Engine tables, maps, or library
+artwork.
 
 ## Where things are
 
@@ -28,6 +33,7 @@ Tweakloom has two features: **trainers** and **maps**.
 | Folder | Holds | In Git |
 | --- | --- | --- |
 | `data/library/` | The library: downloaded trainers, maps and artwork (third-party) | No |
+| `data/library/_datapacks/` | Companion-managed installs and their ownership receipts | No |
 | `Trainers/<game ID>/<trainer ID>/` | Trainers you add with + Add trainer or copy into the Trainers folder | No |
 | `.workbench/` | Settings, alt names, layouts, generated pages, caches and build output | No |
 | `app/`, `Tweakloom.exe` | The built app | No |
@@ -60,6 +66,6 @@ Use **Arrange** to change the order, sections and what is shown. See the
 - [Desktop app guide](../../apps/workbench/README.md): build, packaging and checks.
 - [Tests](../testing.md), [project notes](../../notes.md) and [agent instructions](../../AGENTS.md).
 
-For a standalone copy, keep `Tweakloom.exe`, `app/`, `src/` and `tools/` together,
-with the `data/library/` and `Trainers/` content you want. For bug reports,
-find the version under **Help → About Workbench**.
+For a standalone copy, use the staged Windows app layout. Keep `data/library/`
+and `Trainers/` alongside the app on your PC. For bug reports, find the version
+under **Help → About Workbench**. [Hosting and staging guide](DATAPACK_HOSTING.md)

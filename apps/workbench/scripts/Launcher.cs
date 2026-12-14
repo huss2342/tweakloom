@@ -16,18 +16,25 @@ internal static class Launcher
             string here = AppDomain.CurrentDomain.BaseDirectory;
 #if OUTER_LAUNCHER
             string root = Path.Combine(here, "Tweakloom");
-            string missing = "App files are incomplete. Keep Tweakloom.exe beside the Tweakloom folder with its app, data and .workbench.";
+            string missing = "App files are incomplete. Keep Tweakloom.exe beside the extracted Tweakloom folder.";
 #else
             string root = here;
-            string missing = "App files are incomplete. Keep Tweakloom.exe, app, data and .workbench together in the same folder.";
+            string missing = "App files are incomplete. Extract the entire ZIP and keep Tweakloom.exe beside its app folder.";
 #endif
-            string executable = Path.Combine(root, "app", "Tweakloom Workbench.exe");
+            string runtime = Path.Combine(root, "app");
+            string executable = Path.Combine(runtime, "Tweakloom Workbench.exe");
             string workspace = Path.Combine(root, ".workbench");
             string[] views = { "catalog", "my-games", "maps", "my-maps", "dashboard" };
             if (args.Length > 1 || args.Any(arg => !views.Any(view => arg == "--view=" + view)))
                 throw new ArgumentException("Supported option: --view=catalog|my-games|maps|my-maps|dashboard");
-            if (!File.Exists(executable) || !Directory.Exists(workspace))
+            if (!File.Exists(executable))
                 throw new FileNotFoundException(missing);
+            for (DirectoryInfo directory = new DirectoryInfo(runtime); directory != null; directory = directory.Parent)
+                RequireOrdinary(directory.Attributes);
+            RequireOrdinary(File.GetAttributes(executable));
+
+            // A fresh release has no workspace. Only create it next to an intact runtime.
+            RequireOrdinary(Directory.CreateDirectory(workspace).Attributes);
             ProcessStartInfo start = new ProcessStartInfo(executable);
             start.UseShellExecute = false;
             start.WorkingDirectory = workspace;
@@ -40,5 +47,11 @@ internal static class Launcher
             MessageBox.Show(error.Message, "Tweakloom", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+    }
+
+    private static void RequireOrdinary(FileAttributes attributes)
+    {
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Extract Tweakloom into an ordinary writable folder without links or junctions.");
     }
 }

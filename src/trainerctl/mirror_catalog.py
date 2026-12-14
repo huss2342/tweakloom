@@ -26,6 +26,7 @@ from uuid import uuid4
 
 from .catalog_publication import (INDEX_NAME, MANIFEST_NAME, CatalogPublication,
                                   CatalogPublicationError, sha256_file)
+from .datapacks import MAP_JSON_MAX_BYTES, STEAM_VARIANT_PREFIX, installed_packs, steam_variant_id
 from .files import reject_link, require_plain_path
 from .mirror_map_tiles import effective_tile_source
 from .title_identity import (IDENTITY_REPAIR, IDENTITY_VERSION, REFERENCE_ID,
@@ -34,7 +35,7 @@ from .title_identity import (IDENTITY_REPAIR, IDENTITY_VERSION, REFERENCE_ID,
 CATALOG_DIRNAME = "mirror-catalog"
 BROWSER_NAME = "browser.html"
 MAPS_DIRNAME = "maps"
-from .library_layout import RAW_CATALOG_PATH  # noqa: E402,F401 (re-exported)
+from .library_layout import GAME_RECORD, RAW_CATALOG_PATH  # noqa: E402,F401 (re-exported)
 CATALOG_SCHEMA_VERSION = 3
 
 # Genre id -> display name, so views can label a genre instead of showing "7".
@@ -196,6 +197,14 @@ CREATE TABLE variants (
   source_path     TEXT NOT NULL
 );
 CREATE INDEX idx_variants_title ON variants(stable_id);
+
+CREATE TABLE datapack_trainers (
+  stable_id  TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  package_id TEXT NOT NULL,
+  object_id  TEXT NOT NULL,
+  PRIMARY KEY(stable_id, fingerprint, package_id)
+);
 
 CREATE TABLE trainers (
   source_trainer_id TEXT PRIMARY KEY,
@@ -370,10 +379,9 @@ def _as_flag(value) -> int | None:
 
 def _as_int(value) -> int | None:
     """Zoom levels and tile sizes must be small integers, not arbitrary source data."""
-    if not _is_number(value):
+    if not _is_number(value) or not -1 < value < 65:
         return None
-    number = int(value)
-    return number if 0 <= number <= 64 else None
+    return int(value)
 
 
 def _is_number(value) -> bool:
@@ -638,11 +646,20 @@ class MirrorCatalog:
                  *, local_only: bool = False):
         self.mirror_root = Path(mirror_root).expanduser().absolute()
         self.local_only = local_only
+        try:
+            self.managed_packs = installed_packs(self.mirror_root) if not local_only else None
+        except (OSError, ValueError) as exc:
+            raise MirrorError("cannot read installed datapack state") from exc
         if local_only:
             self._require_absent_library()
         else:
             if not library_available(self.mirror_root):
                 raise MirrorError(f"mirror root does not exist: {self.mirror_root}")
+        # A new installation can contain only managed packs and its lease.
+        # Preserve validation of any existing legacy library alongside it.
+        self.legacy = (not local_only and (self.managed_packs is None
+                       or self._legacy_paths_present()))
+        if self.legacy:
             for name in ("_meta", "games", "titles"):
                 if not library_available(self.mirror_root / name):
                     raise MirrorError(f"mirror root is missing {name}/: {self.mirror_root}")
@@ -656,6 +673,15 @@ class MirrorCatalog:
         self._plain_directories: set[Path] | None = None
         # The units of the last build in this process (what it reused and re-read).
         self.last_units: _Units | None = None
+
+    def _legacy_paths_present(self) -> bool:
+        for relative in (RAW_CATALOG_PATH, "games", "titles", "maps"):
+            try:
+                (self.mirror_root / relative).lstat()
+            except FileNotFoundError:
+                continue
+            return True
+        return False
 
     def _require_plain_source(self, path: Path) -> None:
         """require_plain_path for library reads, checking each directory's ancestry once per build.
@@ -824,7 +850,8 @@ class MirrorCatalog:
             try:
                 connection.executescript(INDEX_SQL)
                 by_source = {}
-                if not self.local_only:
+                source = {}
+                if self.legacy:
                     if progress:
                         progress("reading the library catalog")
                     source, gap = self._read(self.mirror_root / RAW_CATALOG_PATH)
@@ -834,6 +861,7 @@ class MirrorCatalog:
                                                    used_aliases, units)
                     self._build_games(connection, stats, by_source, progress, source.get("games"), units)
                     self._build_maps(connection, stats, by_source, maps_mode, progress, units)
+                self._build_datapacks(connection, stats, source, by_source, maps_mode, identities, used_aliases)
                 if progress:
                     progress("writing catalog index")
                 self._roll_up(connection)
@@ -874,14 +902,19 @@ class MirrorCatalog:
         except (OSError, ValueError):
             pass
 
-    def _read(self, path: Path):
+    def _read(self, path: Path, *, limit: int | None = None):
         try:
             self._require_plain_source(path)
             with open(path, "rb") as handle:
+                if limit is not None:
+                    raw = handle.read(limit + 1)
+                    if len(raw) > limit:
+                        return None, GAP_MALFORMED_SOURCE
+                    return json.loads(raw), None
                 return json.load(handle), None
         except FileNotFoundError:
             return None, GAP_NOT_COLLECTED
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return None, GAP_MALFORMED_SOURCE
 
     @staticmethod
@@ -1214,6 +1247,10 @@ class MirrorCatalog:
             _merge_stats(stats, unit["stats"])
             if progress:
                 progress(f"maps {stats.maps}/{len(entries)}")
+        self._insert_maps(connection, rows)
+
+    @staticmethod
+    def _insert_maps(connection, rows):
         connection.executemany(
             "INSERT OR IGNORE INTO maps (source_map_id, source_title_id, stable_id, name, slug,"
             " external_id, teleport, checklist, active_dev, game_coords, updated_utc, tile_available,"
@@ -1222,14 +1259,115 @@ class MirrorCatalog:
             " pins_with_image, source_sha, gap, source_path)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
 
-    def _map_unit(self, item, touched) -> dict:
+    def _build_datapacks(self, connection, stats, source, by_source, maps_mode, identities, used):
+        if not self.managed_packs:
+            return
+        from .library_covers import steam_app_ids_by_source
+
+        sources_by_app = {}
+        for source_id, ids in steam_app_ids_by_source(source).items():
+            if source_id in by_source:
+                for app_id in ids:
+                    sources_by_app.setdefault(app_id, set()).add(source_id)
+        sources_by_game = self._datapack_game_sources(sources_by_app, identities.references)
+        steam_by_title, map_rows, trainer_games = {}, [], {}
+        for pack in self.managed_packs:
+            if pack.kind == 'map' and maps_mode == MAPS_SKIP:
+                continue
+            source_id = sources_by_game[pack.title_key]
+            if source_id not in by_source:
+                stable_id = self._reference_alias(identities, used, source_id, pack.title, {})
+                by_source[source_id] = stable_id
+                connection.execute(
+                    "INSERT INTO titles (stable_id, source_title_id, name, slug, genre_ids, gap, source_path)"
+                    " VALUES (?,?,?,?,?,?,?)", (stable_id, source_id, pack.title, pack.game_id, "[]",
+                                                GAP_SAVED, f"titles/{source_id}"))
+                stats.titles += 1
+            stable_id = by_source[source_id]
+            steam_by_title.setdefault(stable_id, set()).update(pack.steam_app_ids)
+            if pack.kind == 'trainer':
+                connection.execute("INSERT INTO datapack_trainers VALUES (?,?,?,?)",
+                                   (stable_id, pack.fingerprint, pack.package_id, pack.object_id))
+                trainer_games.setdefault((source_id, stable_id), set()).update(pack.steam_app_ids)
+                continue
+            try:
+                record = pack.map_metadata(self.mirror_root)
+            except (OSError, ValueError) as exc:
+                raise MirrorError("cannot read installed datapack map") from exc
+            directory = pack.object_path(self.mirror_root) / 'map'
+            unit = self._map_unit((record, source_id, stable_id, maps_mode == MAPS_DEEP), [], directory)
+            map_rows.append(unit["row"])
+            _merge_stats(stats, unit["stats"])
+        self._insert_maps(connection, map_rows)
+        if steam_by_title:
+            connection.execute("INSERT INTO meta VALUES (?,?)", ("datapack_steam_app_ids",
+                json.dumps({key: sorted(ids) for key, ids in steam_by_title.items()})))
+        if trainer_games:
+            claims = Counter(app_id for ids in steam_by_title.values() for app_id in ids)
+            variants = {}
+            for (source_id, stable_id), ids in trainer_games.items():
+                variants.update(self._datapack_variants(connection, source_id, stable_id,
+                                                       {app_id for app_id in ids if claims[app_id] == 1}))
+            connection.execute("INSERT INTO meta VALUES (?,?)", ("datapack_trainer_variants", json.dumps(variants)))
+            stats.title_variants = connection.execute("SELECT COUNT(*) FROM variants").fetchone()[0]
+
+    def _datapack_game_sources(self, sources_by_app, reserved):
+        ids_by_game = {}
+        for pack in self.managed_packs:
+            ids_by_game.setdefault(pack.title_key, set()).update(pack.steam_app_ids)
+        resolved, unmatched, overlapping = {}, {}, {}
+        for game_key, ids in ids_by_game.items():
+            targets = set().union(*(sources_by_app.get(app_id, set()) for app_id in ids))
+            if targets:
+                resolved[game_key] = next(iter(targets)) if len(targets) == 1 else game_key
+                continue
+            unmatched[game_key] = ids
+            for app_id in ids:
+                overlapping.setdefault(app_id, set()).add(game_key)
+        for game_key, ids in unmatched.items():
+            # Reuse previous aliases before computing a new shared Steam identity.
+            prior = {f'dp-steam-{app_id}' for app_id in ids if f'dp-steam-{app_id}' in reserved}
+            shared = {app_id for app_id in ids if len(overlapping[app_id]) > 1}
+            candidates = shared or ids
+            if game_key in reserved or len(prior) > 1:
+                resolved[game_key] = game_key
+            elif prior:
+                resolved[game_key] = next(iter(prior))
+            else:
+                resolved[game_key] = f'dp-steam-{next(iter(candidates))}' if len(candidates) == 1 else game_key
+        return resolved
+
+    def _datapack_variants(self, connection, source_id, stable_id, app_ids):
+        variants = {}
+        for variant_id, path in connection.execute(
+                "SELECT source_game_id, source_path FROM variants WHERE stable_id=? AND platform='steam'", (stable_id,)):
+            if path != f'games/{source_id}/{variant_id}':
+                continue
+            record, gap = self._read(self.mirror_root / path / GAME_RECORD)
+            if gap or not isinstance(record, dict) or not isinstance(record.get('correlationIds'), list):
+                continue
+            matches = sorted(app_id for app_id in app_ids if f'steam:{app_id}' in record['correlationIds'])
+            if matches:
+                variants[variant_id] = matches
+        for app_id in sorted(app_ids.difference(app_id for ids in variants.values() for app_id in ids)):
+            variant_id = steam_variant_id(app_id)
+            row = self._variant_row({'platformId': 'steam'}, variant_id, source_id, stable_id,
+                                    STEAM_VARIANT_PREFIX + app_id)
+            # An existing legacy variant always keeps its identity.
+            if connection.execute("INSERT OR IGNORE INTO variants VALUES (?,?,?,?,?,?,?,?,?,?,?)", row).rowcount:
+                variants[variant_id] = [app_id]
+        return variants
+
+    def _map_unit(self, item, touched, directory=None) -> dict:
         """One maps row and the counts it adds, from its index record and map folder."""
         record, source_title_id, stable_id, deep = item
         stats = BuildStats()
         map_gap = GAP_SAVED if stable_id else GAP_UNRESOLVED_TITLE
         if not stable_id:
             stats.maps_unresolved += 1
-        directory = self.mirror_root / "maps" / source_title_id / str(record.get("id") or "")
+        limit = MAP_JSON_MAX_BYTES if directory is not None else None
+        if directory is None:
+            directory = self.mirror_root / "maps" / source_title_id / str(record.get("id") or "")
         touched.append(directory)
         tiles = {"available": None, "missing": None, "failed": None, "pending": None}
         pins = categories = None
@@ -1242,30 +1380,39 @@ class MirrorCatalog:
         if deep:
             touched.extend(directory / name for name in ("tile-manifest.json", "content.json", "categories.json",
                                                          "tiles/source-selection.json", "thumbnail.webp"))
-            manifest, manifest_gap = self._read(directory / "tile-manifest.json")
+            manifest, manifest_gap = self._read(directory / "tile-manifest.json", limit=limit)
             if isinstance(manifest, dict):
-                summary = manifest.get("summary") or {}
-                tiles = {key: summary.get(key) for key in tiles}
+                summary = manifest.get("summary")
+                if isinstance(summary, dict):
+                    for key in tiles:
+                        value = summary.get(key)
+                        if type(value) is int and 0 <= value <= 2**63 - 1:
+                            tiles[key] = value
             elif manifest_gap != GAP_NOT_COLLECTED:
                 stats.note(manifest_gap)
-            content, _ = self._read(directory / "content.json")
+            content, _ = self._read(directory / "content.json", limit=limit)
             if isinstance(content, dict):
-                source_sha = str((content.get("provenance") or {}).get("sourceSha256") or "")
+                provenance = content.get("provenance")
+                source_sha = str(provenance.get("sourceSha256") or "") if isinstance(provenance, dict) else None
                 if not HEX64_RE.fullmatch(source_sha or ""):
                     source_sha = None
-                map_info = next((item for item in content.get("mapInfo") or []
+                info_rows = content.get("mapInfo")
+                map_info = next((item for item in (info_rows if isinstance(info_rows, list) else ())
                                  if isinstance(item, dict) and str(item.get("id")) == str(record.get("id"))), {})
                 name = name or str(map_info.get("name") or "")
                 slug = slug or str(map_info.get("slug") or "")
                 external_id = external_id or str(map_info.get("externalId") or "")
                 if game_coords is None:
                     game_coords = _as_flag(map_info.get("hasGameCoordinates"))
-                geojson = (content.get("mapData") or {}).get("geojson")
+                map_data = content.get("mapData")
+                geojson = map_data.get("geojson") if isinstance(map_data, dict) else None
                 if isinstance(geojson, dict):
-                    pins = len(geojson.get("features") or [])
-                categories_data, _ = self._read(directory / "categories.json")
+                    features = geojson.get("features")
+                    pins = len(features) if isinstance(features, list) else 0
+                categories_data, _ = self._read(directory / "categories.json", limit=limit)
                 if isinstance(categories_data, dict):
-                    categories = len(categories_data.get("categories") or [])
+                    category_rows = categories_data.get("categories")
+                    categories = len(category_rows) if isinstance(category_rows, list) else 0
                 render = self._render_payload(directory, content, manifest)
         row = (
             str(record.get("id")), source_title_id, stable_id, name, slug, external_id,

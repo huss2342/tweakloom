@@ -27,6 +27,7 @@ import struct
 
 from .catalog_publication import INDEX_NAME, CatalogIndexChanged, CatalogPublication, CatalogPublicationError
 from .catalog_publication import stat_signature as _signature
+from .datapacks import STEAM_VARIANT_PREFIX, managed_trainers, steam_variant_id
 from .files import require_plain_path
 from .library_layout import GAME_RECORD, LIBRARY_ROOT, TRAINER_RECORD
 # Import the defining module directly: mirror_browser re-exports this same
@@ -76,6 +77,7 @@ _MESSAGES = {
     'INPUT_CHANGED': 'An input changed while the plan was being built.',
     # Added mods (Trainers/<title>/<mod>/): the mod store re-checks files and consent.
     'MOD_CHANGED': 'The added mod changed since it was added or confirmed. Check it again.',
+    'MOD_VARIANT': 'This download is for a different Steam edition.',
     'MOD_NOT_ACKNOWLEDGED': 'Confirm running this added mod first.',
     'MOD_UNAVAILABLE': 'The added mod could not be read.',
     'MOD_FORMAT': 'This added mod is not a trainer package.',
@@ -530,11 +532,23 @@ def _steam_game(root, title_id, game_id):
     """The selected Steam store variant's canonical game metadata and app IDs."""
     title, variant, _, _ = _catalog(root, title_id, game_id, include_trainer=False)
     source_id = title['source_title_id']
+    path = _relative(variant['source_path'])
+    if path.startswith(STEAM_VARIANT_PREFIX):
+        app_id = path.removeprefix(STEAM_VARIANT_PREFIX)
+        try:
+            expected_id = steam_variant_id(app_id)
+        except ValueError:
+            _fail('SOURCE_INVALID')
+        if (expected_id != game_id or variant['source_title_id'] != source_id
+                or variant['platform'] != 'steam'):
+            _fail('SOURCE_INDEX_MISMATCH')
+        if not any(app_id in pack.steam_app_ids for pack in managed_trainers(root, title_id)):
+            _fail('SOURCE_UNAVAILABLE')
+        return {}, [app_id]
     if not isinstance(source_id, str) or not _SOURCE_ID.fullmatch(source_id):
         _fail('SOURCE_ID_MISMATCH')
     base = f'games/{source_id}/{game_id}'
-    if (_relative(title['source_path']) != f'titles/{source_id}'
-            or _relative(variant['source_path']) != base):
+    if _relative(title['source_path']) != f'titles/{source_id}' or path != base:
         _fail('UNSAFE_PATH')
     if variant['source_title_id'] != source_id:
         _fail('SOURCE_ID_MISMATCH')
@@ -584,7 +598,7 @@ def _store_runnable(root, title_id, mod_id):
 
 
 def _added(root, title_id, game_id, mod_id, runnable):
-    """A trainer package the owner added under ``Trainers/<title>/<mod>/``.
+    """A package the owner added or installed from a managed datapack.
 
     The store identity and game-version source come from the selected catalog
     variant, exactly as for the owner's own mod; the trainer comes only from the
@@ -592,17 +606,18 @@ def _added(root, title_id, game_id, mod_id, runnable):
     No catalog trainer row is involved, the package is third-party and
     unreviewed, and nothing here is release evidence.
     """
-    from .mod_store import ModStoreError, check_mod_id, control_key
+    from .mod_store import ModStoreError, check_mod_id, control_key, restrict_trainer_correlations
 
     try:
         check_mod_id(mod_id)
         info = runnable(root, title_id, mod_id)
+        if info.get('format') != 'trainerlib':
+            _fail('MOD_FORMAT')
+        game, ids = _steam_game(root, title_id, game_id)
+        correlations = restrict_trainer_correlations(info, [f'steam:{value}' for value in ids])
     except ModStoreError as error:
         code = error.code if error.code in _MESSAGES else 'MOD_UNAVAILABLE'
         _fail(code)
-    if info.get('format') != 'trainerlib':
-        _fail('MOD_FORMAT')
-    game, ids = _steam_game(root, title_id, game_id)
     folder = Path(info['folder'])
     recorded = {row['path']: row['sha256'] for row in info['files']}
     try:
@@ -641,7 +656,7 @@ def _added(root, title_id, game_id, mod_id, runnable):
     return {
         'ok': True, 'schemaVersion': SCHEMA_VERSION, 'titleId': title_id, 'variantId': game_id,
         'trainerId': mod_id, 'modId': mod_id, 'origin': 'third-party',
-        'platform': 'steam', 'correlationIds': [f'steam:{value}' for value in ids], 'versionPath': version_path,
+        'platform': 'steam', 'correlationIds': correlations, 'versionPath': version_path,
         'loader': 'trainerlib', 'hosting': hosting,
         'binary': {'path': f'{relative_folder}/{entry}', 'sha256': hashlib.sha256(binary).hexdigest(),
                    'size': len(binary), 'architecture': architecture},

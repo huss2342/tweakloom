@@ -3,6 +3,7 @@ const path = require('node:path');
 const policy = require('./policy.cjs');
 const {GameLaunchError}=require('./game-launch.cjs');
 const {ControllerError}=require('./trainer-controller.cjs');
+const {isLaneId}=require('./trainer-group.cjs');
 const CHANNELS = Object.freeze({state:'tweakloom:trainer:state',start:'tweakloom:trainer:start',
   startGame:'tweakloom:trainer:start-game',setValue:'tweakloom:trainer:set-value',stop:'tweakloom:trainer:stop',changed:'tweakloom:trainer:changed'});
 const MOD_ID=value=>typeof value==='string' && value.length<=48 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
@@ -11,7 +12,7 @@ function exact(value, keys) {
     && Object.keys(value).sort().join(',') === keys;
 }
 function installTrainerIpc({ipcMain,root,getMainWindow,getCurrentFile,controller,validateCatalog,
-  getOverlayWindow=()=>null,canOverlaySet=()=>false,startGame}) {
+  getOverlayWindow=()=>null,canOverlaySet=()=>false,canStart=()=>true,startGame}) {
   const catalog=path.join(root,policy.view('catalog').relative);
   const allowed=event=>{
     const window=getMainWindow();
@@ -37,7 +38,7 @@ function installTrainerIpc({ipcMain,root,getMainWindow,getCurrentFile,controller
         if(args.length)throw new TypeError('Native trainer request takes no arguments');
       } else if(method==='stop') {
         // No argument stops every running mod; {modId} stops that mod only.
-        if(args.length>1 || (args.length===1 && !(exact(args[0],'modId') && MOD_ID(args[0].modId))))
+        if(args.length>1 || (args.length===1 && !(exact(args[0],'modId') && isLaneId(args[0].modId))))
           throw new TypeError('Native trainer stop request is invalid');
       } else {
         if(args.length!==1)throw new TypeError('Native trainer request requires one object');
@@ -66,14 +67,19 @@ function installTrainerIpc({ipcMain,root,getMainWindow,getCurrentFile,controller
         if(!allowed(event))throw new Error('Native trainer request denied');
       } else if(!fromOverlay) await validate(event);
       let snapshot;
-      try { snapshot=await controller[method](...args); }
+      try {
+        if (method === 'start' && !canStart()) {
+          throw new ControllerError('DATAPACK_SYNC_ACTIVE', controller.state());
+        }
+        snapshot=await controller[method](...args);
+      }
       catch(error) {
         // Electron serializes thrown Error messages but drops custom fields.
         // Carry only the controller's fixed public code/message across IPC.
         // IN_USE names the running mod (and its control) whose change is in
         // effect, as a trailing [holder:<modId> <controlId>] the renderer parses.
         if(error instanceof ControllerError && /^[A-Z_]{1,64}$/.test(error.code)) {
-          const holder=error.code==='IN_USE' && typeof error.detail?.modId==='string' && MOD_ID(error.detail.modId)
+          const holder=error.code==='IN_USE' && isLaneId(error.detail?.modId)
             ? ` [holder:${error.detail.modId}${typeof error.detail.controlId==='string'
               && /^[A-Za-z0-9:_-]{1,160}$/.test(error.detail.controlId)?' '+error.detail.controlId:''}]` : '';
           throw new Error(`[TweakloomNative:${error.code}] ${error.message}${holder}`);

@@ -12,6 +12,7 @@ import pytest
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 spec = importlib.util.spec_from_file_location('prune_workbench', TOOLS / 'prune_workbench.py')
 prune = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = prune
 spec.loader.exec_module(prune)
 
 pytestmark = pytest.mark.skipif(sys.platform != 'win32', reason='junctions and Windows file locks')

@@ -1,6 +1,7 @@
 """Advisory overlap report between a game's trainers (multi-mod E7). Fictional files only."""
 from __future__ import annotations
 
+import hashlib
 import json
 
 from trainerctl import lua_describe, mod_store
@@ -94,6 +95,26 @@ def test_lua_targets_follow_controls_and_builds(tmp_path):
         ('mod:fiction:health', '555')]
     only = lua_targets('my-kit', folder, key, build='556')
     assert [(t.control_id, t.site.anchor) for t in only] == [('mod:fiction:gold', ('offset', 0x40))]
+
+
+def test_managed_code_first_overlap_rechecks_the_source_it_passes_to_the_host(tmp_path):
+    original = b'local mod = tweakloom.mod { name = "Fixture" }\nreturn mod.program()\n'
+    source = tmp_path / 'mod.lua'
+    source.write_bytes(original)
+    approved = {'fixture': ('mod.lua', hashlib.sha256(original).hexdigest())}
+    observed = []
+
+    def describe(program):
+        observed.append(program)
+        return {'document': CONTROLS, 'locations': json.dumps(LOCATIONS)}
+
+    mods = [('fixture', 'tweakloom-lua', tmp_path, 'mod.lua')]
+    result = report(tmp_path, 'fiction', mods=mods, describe=describe, approved_sources=approved)
+    assert not result['unchecked'] and observed == [original.decode()]
+    source.write_bytes(original.replace(b'Fixture', b'Altered'))
+    result = report(tmp_path, 'fiction', mods=mods, describe=describe, approved_sources=approved)
+    assert result['unchecked'] == [{'modId': 'fixture', 'reason': 'unreadable'}]
+    assert observed == [original.decode()]
 
 
 def test_a_code_first_trainer_gives_the_same_targets_as_its_form_made_twin(tmp_path):

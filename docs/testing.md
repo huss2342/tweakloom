@@ -17,6 +17,15 @@ python -m pytest tests/ -q -p no:cacheprovider
 
 For isolated wheel verification, install `build`, run `python -m build --wheel`, then run `python tools/smoke_wheel.py dist`. Give the smoke script the exact wheel path if `dist/` contains several.
 
+## Datapack fixtures
+
+```powershell
+python -m pytest tests/test_pack_format.py tests/test_datapack_flow.py tests/test_datapack_catalog.py apps/datapack-sync/tests -q -p no:cacheprovider
+node --test apps/workbench/tests/datapack-ipc.test.cjs apps/workbench/tests/steam.test.cjs apps/workbench/tests/offline.test.cjs
+```
+
+These fixtures cover the signed feed, catalog preview, selected downloads, refresh, reinstall and explicit removal. The publisher staging guide includes a fictional feed recipe. [Datapack staging guide](project/DATAPACK_HOSTING.md)
+
 ## Windows desktop
 
 Use Windows x64, Node.js 24.22.3 and CPython 3.15 x64 with the GIL. Use a fresh fixture checkout for portable and packaged checks, which prepare generated files under `app/` and `.workbench/`.
@@ -37,6 +46,23 @@ npm audit
 ```
 
 The portable tests exercise relocated Windows launch entries with an empty `PATH`. The desktop tests cover the local library, trainer store, controls, overlay and offline behavior. See the [desktop guide](../apps/workbench/README.md) for packaging and smoke commands.
+
+## Linux desktop
+
+Use Linux x64, Node.js 24.22.3, the Electron system libraries, and Xvfb for the
+headless window check. Run these commands from `apps/workbench`.
+
+```sh
+npm ci
+node --test tests/linux-store.test.cjs
+npm run package:linux
+xvfb-run -a npm run smoke:linux
+```
+
+The store tests use fictional games and mod files. On Linux x64 a small owned
+test executable exercises the launch confirmation and exact-byte checks. The
+packaged smoke checks archive contents, the hardened app, and a window started
+from a relocated copy with an empty workspace.
 
 ## Lua host and native helpers
 

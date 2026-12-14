@@ -36,6 +36,10 @@ def run(outer=False):
     shutil.copytree(ROOT / 'app', staged / 'app')
     shutil.copytree(ROOT / 'src/trainerctl', staged / 'src/trainerctl',
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    companion = staged / 'apps/datapack-sync'
+    companion.mkdir(parents=True)
+    for name in ('format.py', 'main.py', 'planner.py', 'store.py', 'transport.py'):
+        shutil.copy2(ROOT / 'apps/datapack-sync' / name, companion / name)
     (staged / 'tools').mkdir()
     # Every tool the desktop runs, so the moved-app QA covers them all.
     for name in ('refresh_library.py', 'trainer_plan.py', 'trainer_target.py',
@@ -79,6 +83,10 @@ def run(outer=False):
     checked([python, '-c', 'import sys,trainerctl,cryptography,sqlite3; assert sys.flags.isolated; '
              'assert "moved # project" in trainerctl.__file__'])
     checked([node, '--version'])
+    response = subprocess.run([str(python), '-I', '-S', str(moved / 'apps/datapack-sync/main.py')],
+                              input='{"operation":"sources"}', cwd=moved, env=env,
+                              text=True, capture_output=True, timeout=30, check=True)
+    assert json.loads(response.stdout) == {'ok': True, 'sources': []}
     checked([os.environ['COMSPEC'], '/d', '/c', 'call',
              moved / 'tools/commands/Refresh Library.cmd', '--json'])
     page = moved / '.workbench/mirror-catalog/browser.html'

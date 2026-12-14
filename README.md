@@ -1,13 +1,14 @@
 <h1 align="center">Tweakloom</h1>
 
 <p align="center">
-  <strong>Trainers and maps for your Windows games.</strong><br>
-  One offline library for your games, several trainers per game, your own keys, an in-game overlay and offline maps.
+  <strong>Trainers, maps and your own game mods.</strong><br>
+  Trainer controls and offline maps on Windows. A portable workspace for your game mods and tools on Linux.
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
   <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D6">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-52705E">
 </p>
 
 <p align="center">
@@ -15,7 +16,7 @@
 </p>
 <p align="center"><sub>Every game, trainer and picture in these images is made up for the docs. <a href="docs/media/demo.mp4">Full-size video (MP4)</a></sub></p>
 
-## What it does
+## What it does on Windows
 
 - **Your games in one library.** My Games lists the Steam games on this PC that have trainers or maps in your library. Search finds a game by its name or a short name: "dir" finds *Dusk Isle Rescue*. You can add your own alt names too.
 - **Several trainers per game, running together.** DLL trainer packages, Cheat Engine tables, Lua trainers and programs sit side by side on the game page. If two trainers would change the same value, Tweakloom asks you first.
@@ -55,17 +56,29 @@
   </tr>
 </table>
 
-## Quick start
+## Quick start on Windows
 
 1. **Get Tweakloom.** [Build from source](#build-from-source) or use an existing prepared copy.
-2. **Set up your library.** Put a separately obtained Tweakloom library in `data/library/` beside `Tweakloom.exe`. Open the app and choose **Build local library** when prompted. After updating your library files, choose **View › Refresh local library**.
+2. **Set up your library.** Choose **Get trainers and maps** and enter a publisher’s datapack URL, or choose **Open library folder** to copy in a library you already have. After copying files into `data/library/` beside `Tweakloom.exe`, choose **Build local library**. After a manual update, choose **View › Refresh local library**.
 3. **Open a game.** **My Games** shows installed Steam games with trainers or maps. **Trainers** lists games in the library. Open a game's **Trainers** tab to add trainers or **Maps** to view available maps.
 
 A fresh checkout starts with an empty library. Tweakloom reads your files locally. If you already use the separate Sync tool, it can populate or update the library outside the app.
 
+### Optional datapacks
+
+Open **View › Manage downloads**, enter the publisher’s HTTPS catalog URL, and select **Fetch catalog**. Get the signing fingerprint from the publisher through a separate channel. The default selection matches Steam games on this PC. You can also choose games individually or select the full catalog, include maps, and review download and disk sizes before applying changes.
+
+Use **Sync** to preview updates, reinstall managed packs, or remove specific packs. If the publisher’s site is unavailable, select its saved source and choose **Manage installed packs offline**. Your local library files and manually added trainers stay in place. Each downloaded trainer still needs your approval before it can run. [Datapack format and hosting guide](docs/project/DATAPACK_HOSTING.md)
+
+## Quick start on Linux
+
+The Linux x64 download is `Tweakloom-linux-x64.tar.gz`. Extract the archive to a writable folder and open `Tweakloom` inside it, or run `./Tweakloom` from that folder. [GitHub Releases](https://github.com/huss2342/tweakloom/releases)
+
+Enter a game name and select **Add game**. Choose **Add mod** to copy a file into that game's `Trainers/` folder. **Open mods folder** shows those copies in your file manager. A compatible Linux x64 executable has a **Run** button and asks before it starts. Windows trainer runtimes, Steam discovery, maps and online datapacks remain Windows features.
+
 ## Adding trainers
 
-Choose **+ Add trainer** on a game page and drop a file or folder on the dialog, or choose one. You can also drop a file anywhere on the game page. Tweakloom reads the files to work out what they are; it doesn't trust the extension. You see the format, the controls and any warnings before anything is copied. **Nothing runs when you add a trainer.**
+On Windows, choose **+ Add trainer** on a game page and drop a file or folder on the dialog, or choose one. You can also drop a file anywhere on the game page. Tweakloom reads the files to work out what they are; it doesn't trust the extension. You see the format, the controls and any warnings before anything is copied. **Nothing runs when you add a trainer.**
 
 | You add | Tweakloom treats it as |
 | --- | --- |
@@ -82,7 +95,7 @@ Added trainers live in `Trainers/<game ID>/<trainer ID>/` beside `Tweakloom.exe`
 
 **Whose it is.** Every trainer card says so:
 
-- **third-party · unreviewed**: the library's trainers and any trainer you add, whatever its files claim. Tweakloom shows a one-time warning before it first runs third-party code, and asks again if the files change.
+- **third-party · unreviewed**: the library's trainers and any trainer you add, whatever its files claim. Tweakloom asks before it runs an added trainer for the first time in this copy of the app, and asks again when the files change. Approvals stay with your local app settings. Older approvals stored in trainer folders require a fresh confirmation.
 - **Editable · copy**: a copy you made with **Make my copy**. You can change its files and its title; it still names the trainer it came from, and it stays third-party code.
 
 ## Running trainers together
@@ -133,6 +146,7 @@ The full declaration reference, with limits and error codes, is in [Code-first L
 - **Tweakloom does not bypass anti-cheat** and is not built to hide from it. If a game has anti-cheat, don't use trainers in its online modes.
 - **Third-party trainers are code nobody has reviewed.** They run with your permissions on your PC. Tweakloom checks their files against what you added and asks before their first run, but it can't tell you what they do. Run only what you trust.
 - **Programs that run on their own** (launch-only trainers) are outside Tweakloom's control. Close them and restart the game to undo what they did.
+- **If Windows Security quarantines a trainer, leave it quarantined.** Check Protection History for the detection and contact the trainer's publisher for a verified replacement. Publishers can submit suspected false positives for [Microsoft analysis](https://www.microsoft.com/en-us/wdsi/filesubmission).
 
 ## Library content
 

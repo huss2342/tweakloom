@@ -1,0 +1,133 @@
+:root {
+  color-scheme: dark;
+  --background: #0e1413;
+  --surface: #151e1c;
+  --ink: #e6efec;
+  --muted: #aebdb8;
+  --mint: #89d9c1;
+  --mint-hover: #a9e9d5;
+  --line: #354642;
+  --on-mint: #0e221c;
+  font-family: system-ui, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  background: var(--background);
+  color: var(--ink);
+  scroll-padding-top: 2rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+a { color: inherit; text-underline-offset: 0.23em; }
+a:hover { color: var(--mint); }
+a:focus-visible { outline: 2px solid var(--mint-hover); outline-offset: 5px; }
+
+.wrap { width: min(76rem, calc(100% - 3rem)); margin-inline: auto; }
+.site-header, .site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+  padding-block: 1.25rem;
+  font-size: 0.925rem;
+}
+.site-header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.brand { display: inline-flex; align-items: center; gap: 0.55rem; text-decoration: none; font-weight: 750; }
+.mark {
+  display: grid;
+  width: 2rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid #457465;
+  border-radius: 0.35rem;
+  color: var(--mint);
+  background: #1c352e;
+  font: 750 1.45rem/1 ui-monospace, monospace;
+}
+nav { display: flex; flex-wrap: wrap; gap: 0.45rem 1.5rem; }
+nav a { color: var(--muted); text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.25fr);
+  gap: clamp(2rem, 5vw, 4.5rem);
+  align-items: center;
+  padding-block: clamp(3.5rem, 7vw, 6rem);
+}
+h1, h2, p { margin: 0; }
+h1 {
+  max-width: 14ch;
+  font-size: clamp(2.65rem, 4.75vw, 4.5rem);
+  font-weight: 740;
+  line-height: 1.03;
+  letter-spacing: -0.06em;
+  text-wrap: balance;
+}
+.intro { max-width: 34ch; margin-top: 1.5rem; font-size: 1.15rem; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+.actions > div { min-width: min(11rem, 100%); }
+.button {
+  display: inline-flex;
+  min-height: 2.9rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  padding: 0.6rem 0.95rem;
+  text-align: center;
+  text-decoration: none;
+  font-size: 0.925rem;
+  font-weight: 700;
+}
+.primary { background: var(--mint); color: var(--on-mint); }
+.primary:hover { background: var(--mint-hover); color: var(--on-mint); }
+.secondary { border-color: var(--line); background: var(--surface); }
+.secondary:hover { border-color: var(--mint); }
+.release-status { min-height: 1.6em; margin-top: 0.75rem; color: var(--muted); font-size: 0.875rem; }
+
+.preview { margin: 0; min-width: 0; }
+.preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface);
+  box-shadow: 0 1.25rem 3.5rem #070e0d;
+}
+.preview figcaption { margin-top: 0.65rem; color: var(--muted); font-size: 0.8125rem; text-align: right; }
+
+.setup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--line);
+  overflow: hidden;
+}
+.setup section { padding: clamp(1.25rem, 3vw, 2rem); background: var(--surface); }
+.setup .datapacks { grid-column: 1 / -1; }
+h2 { margin-bottom: 0.7rem; font-size: 1.35rem; line-height: 1.2; letter-spacing: -0.025em; }
+.setup p, ol { max-width: 54ch; color: var(--muted); font-size: 0.975rem; }
+.setup p + p { margin-top: 0.75rem; }
+ol { padding-left: 1.25rem; margin: 0 0 0.8rem; }
+li + li { margin-top: 0.25rem; }
+code { color: var(--ink); overflow-wrap: anywhere; font-size: 0.9em; }
+strong { color: var(--ink); }
+
+.site-footer { margin-top: 1.75rem; color: var(--muted); }
+.skip { position: absolute; top: 0.75rem; left: -100rem; padding: 0.4rem 0.75rem; background: var(--surface); z-index: 1; }
+.skip:focus { left: 0.75rem; }
+
+@media (max-width: 52rem) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  h1 { max-width: 17ch; }
+  .intro { max-width: 45ch; }
+}
+
+@media (max-width: 37rem) {
+  .wrap { width: calc(100% - 2rem); }
+  .setup { grid-template-columns: minmax(0, 1fr); }
+  .preview figcaption { text-align: left; }
+}

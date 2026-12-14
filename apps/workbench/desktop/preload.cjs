@@ -168,10 +168,22 @@ if (process.isMainFrame) {
   if (globalThis.location?.protocol === 'tweakloom-shell:' && location.host === 'startup' &&
       location.pathname === '/missing.html') {
     contextBridge.exposeInMainWorld('tweakloomStartup', Object.freeze({
+      openDownloads: () => ipcRenderer.invoke('tweakloom:startup:open-downloads'),
+      openLibraryFolder: (...args) => {
+        if (args.length) throw new TypeError('openLibraryFolder accepts no arguments');
+        return ipcRenderer.invoke('tweakloom:startup:open-library-folder');
+      },
       refreshLocalLibrary: (...args) => {
         if (args.length) throw new TypeError('refreshLocalLibrary accepts no arguments');
         return ipcRenderer.invoke('tweakloom:startup:refresh-library');
       },
+    }));
+  }
+  if (globalThis.location?.protocol === 'tweakloom-shell:' && location.host === 'startup' &&
+      location.pathname === '/datapacks.html') {
+    contextBridge.exposeInMainWorld('tweakloomDatapacks', Object.freeze({
+      request: value => ipcRenderer.invoke('tweakloom:datapacks:request', value),
+      close: () => ipcRenderer.invoke('tweakloom:datapacks:close'),
     }));
   }
   const invokeTrainer=async(channel,...args)=>{

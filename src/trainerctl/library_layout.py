@@ -13,6 +13,8 @@ RAW_CATALOG_PATH = '_meta/catalog_raw.json'
 GAME_RECORD = 'game.json'
 TRAINER_RECORD = 'trainer.json'
 TRAINERLIB_RUNTIME = '_runtime/trainerlib'
+DATAPACK_DIR = '_datapacks'
+DATAPACK_STATE = '_datapacks/installed.json'
 
 # Leases: an OS lock on byte 0 of a plain marker file (see library_covers).
 SYNC_GUARD = '_meta/library-sync.guard'
@@ -27,5 +29,6 @@ HARVEST_LOCK = '_meta/master-harvest.lock'
 SYNC_LEASE_ENV = 'TWEAKLOOM_SYNC_LEASE_PID'
 
 # Tweakloom stores, relative to the checkout root.
+MOD_CONSENT_DIR = '.workbench/mod-consents'
 REFRESH_RECEIPT = '.workbench/library-refresh.json'
 TITLE_IDENTITY_REGISTRY = '.workbench/title-identities/registry.json'

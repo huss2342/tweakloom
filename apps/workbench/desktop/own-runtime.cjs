@@ -46,7 +46,7 @@ const messages = Object.freeze({
   PREVIOUS_SESSION_UNCERTAIN: 'A previous session ended without confirmed cleanup. Close and reopen the game first.',
   GAME_RESTART_REQUIRED: 'Restart the game before starting another session in its process.',
   OWN_GAME_MISMATCH: 'This trainer names another game build or mode than the trainers already running. Stop them first.',
-  // Added trainers (Trainers/<title>/<mod>/): the store re-checks their files and the owner's consent.
+  // The trainer store re-checks local and managed files and the owner's consent.
   OWN_MOD_CHANGED: 'This trainer’s files changed since you added it. Check it again on the game page.',
   OWN_MOD_NOT_ACKNOWLEDGED: 'Confirm that you want to run this trainer first.',
   OWN_MOD_UNAVAILABLE: 'This trainer could not be read. Check it on the game page.',
@@ -73,7 +73,7 @@ const PROJECT_CODES = Object.freeze({
   CONTROLS_INVALID: 'OWN_CONTROLS_INVALID', CONTROLS_UNSUPPORTED: 'OWN_CONTROLS_UNSUPPORTED',
   ENTRYPOINT_INVALID: 'OWN_ENTRYPOINT_INVALID', LOCATIONS_MISSING: 'OWN_LOCATIONS_MISSING',
   LOCATIONS_INVALID: 'OWN_LOCATIONS_INVALID', MANIFEST_INVALID: 'OWN_MANIFEST_INVALID',
-  MOD_CHANGED: 'OWN_MOD_CHANGED', MOD_NOT_ACKNOWLEDGED: 'OWN_MOD_NOT_ACKNOWLEDGED',
+  MOD_CHANGED: 'OWN_MOD_CHANGED', MOD_NOT_ACKNOWLEDGED: 'OWN_MOD_NOT_ACKNOWLEDGED', MOD_VARIANT: 'MOD_VARIANT',
   LUA_PROBLEMS: 'OWN_LUA_PROBLEMS', LOCATIONS_TWICE: 'OWN_LOCATIONS_TWICE',
   HOST_MISSING: 'OWN_HOST_MISSING', HOST_INVALID: 'OWN_HOST_INVALID', DESCRIBE_FAILED: 'OWN_HOST_INVALID',
 });

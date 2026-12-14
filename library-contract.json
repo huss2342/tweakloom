@@ -1,6 +1,6 @@
 {
   "contract": "tweakloom-library-sync",
-  "version": "1.4",
+  "version": "1.6",
   "generated_by": "trainerctl.library_contract",
   "network": "Tweakloom makes no network requests; downloads happen only through Sync (.sync).",
   "pattern_syntax": "'/'-separated relative paths; '*' = one segment, '**' = one or more segments, '{id}','{tag}','{hex2}','{sha256}','{ext}' = placeholders (see placeholders); all else literal",
@@ -210,6 +210,10 @@
       "owner": "owner policy: artifacts Windows blocked (Sync reads it only)"
     },
     {
+      "pattern": "data/library/_datapacks/**",
+      "owner": "optional datapack companion; legacy Sync must leave it alone"
+    },
+    {
       "pattern": "Trainers/**",
       "owner": "trainers people add with + Add trainer"
     },
@@ -250,6 +254,16 @@
       "owner": "this contract"
     }
   ],
+  "datapacks": {
+    "root": "data/library/_datapacks",
+    "writer": "optional datapack companion",
+    "writes": [
+      "_datapacks/**",
+      "_meta/library-sync.guard"
+    ],
+    "lock": "data/library/_meta/library-sync.guard",
+    "deletes": "Only receipt-owned unmodified package files after confirmed removal or replacement."
+  },
   "user_stores": [
     {
       "pattern": ".workbench/library-preferences.json",
@@ -278,6 +292,10 @@
     {
       "pattern": ".workbench/desktop-profile/**",
       "what": "the Electron profile (cookies off, local storage)"
+    },
+    {
+      "pattern": ".workbench/linux-profile/**",
+      "what": "portable Linux app profile"
     },
     {
       "pattern": ".workbench/native-sessions/current.json",
@@ -320,8 +338,20 @@
       "what": "+ Add trainer staging"
     },
     {
+      "pattern": ".workbench/mod-consents/**",
+      "what": "local trainer run approvals bound to exact bytes"
+    },
+    {
+      "pattern": "data/library/_datapacks/installed.json",
+      "what": "installed datapack sources and selected packages"
+    },
+    {
+      "pattern": "Trainers/*/game.json",
+      "what": "user-created Linux game names and IDs"
+    },
+    {
       "pattern": "Trainers/**",
-      "what": "trainers people add with + Add trainer"
+      "what": "user-added trainers and the Linux game and mod workspace"
     }
   ],
   "app_reads": [
@@ -329,6 +359,26 @@
       "pattern": "_meta/catalog_raw.json",
       "producer": "harvest",
       "what": "catalog index (mirror_catalog)"
+    },
+    {
+      "pattern": "_datapacks/installed.json",
+      "producer": "datapack",
+      "what": "installed datapack package paths and game IDs"
+    },
+    {
+      "pattern": "_datapacks/objects/{sha256}/.receipt.json",
+      "producer": "datapack",
+      "what": "installed datapack file hashes"
+    },
+    {
+      "pattern": "_datapacks/objects/{sha256}/map/**",
+      "producer": "datapack",
+      "what": "verified datapack map files"
+    },
+    {
+      "pattern": "_datapacks/objects/{sha256}/trainer/**",
+      "producer": "datapack",
+      "what": "verified trainer files used with explicit run approval"
     },
     {
       "pattern": "_meta/scrub-ledger.json",

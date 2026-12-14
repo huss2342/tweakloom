@@ -1,7 +1,7 @@
 'use strict';
 
-// Main-process preparation for a Cheat Engine table the owner added under
-// Trainers/<title>/<mod>/ (multi-mod C1). Renderer IDs never become paths or
+// Main-process preparation for a Cheat Engine table from a local trainer or
+// managed datapack. Renderer IDs never become paths or
 // commands. tools/ce_target.py checks the table against mod.json and the
 // owner's one-time consent and lists its entries; this module finds the
 // owner's own Cheat Engine, fences the game process (process-fence.cjs), copies
@@ -17,7 +17,7 @@ const { createCeSession, CeSessionError } = require('./ce-session.cjs');
 const { admitOwnHost } = require('./own-runtime.cjs');
 const { detectCheatEngine } = require('./ce-bridge.cjs');
 
-const { plain, inside, bytes, mkdir, digest } = nativeFiles;
+const { plain, inside, addedTrainerPath, bytes, mkdir, digest } = nativeFiles;
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SHA = /^[a-f0-9]{64}$/;
 const MAX_TABLE_BYTES = 8 * 1024 * 1024;
@@ -35,7 +35,7 @@ const messages = Object.freeze({
   GAME_RESTART_REQUIRED: 'Restart the game before starting another session in its process.',
 });
 const PROJECT_CODES = Object.freeze({ MOD_CHANGED: 'CE_MOD_CHANGED', MOD_NOT_ACKNOWLEDGED: 'CE_MOD_NOT_ACKNOWLEDGED',
-  MOD_TABLE_INVALID: 'CE_TABLE_INVALID', MOD_CONTROLS_UNAVAILABLE: 'CE_TABLE_INVALID' });
+  MOD_TABLE_INVALID: 'CE_TABLE_INVALID', MOD_CONTROLS_UNAVAILABLE: 'CE_TABLE_INVALID', MOD_VARIANT: 'MOD_VARIANT' });
 
 function fail(code) {
   const error = new Error(messages[code] || messages.TOOL_FAILED);
@@ -56,9 +56,7 @@ function checkedSnapshot(result, titleId, variantId, modId) {
   }
   if (typeof project.name !== 'string' || !project.name.length || project.name.length > 80 || !object(project.table)
       || typeof project.table.path !== 'string' || !/\.ct$/i.test(project.table.path)
-      // Only the mod's own folder: Trainers/<title>/<mod>/<file>.
-      || !project.table.path.startsWith(`Trainers/${titleId}/${modId}/`) || project.table.path.split('/').length !== 4
-      || project.table.path.split('/').some(part => !part || part === '.' || part === '..')
+      || !addedTrainerPath(project.table.path, titleId, modId, { direct: true })
       || !SHA.test(project.table.sha256 || '')
       || !Array.isArray(project.controls) || !project.controls.length || project.controls.length > 128
       || project.releaseEligible !== false) fail('TOOL_FAILED');

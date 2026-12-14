@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Tweakloom</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="linux.css">
+  <script src="linux.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="brand"><span aria-hidden="true" class="brand-mark">t</span> Tweakloom</div>
+  </header>
+  <main class="workspace">
+    <aside aria-labelledby="games-heading" class="games">
+      <h1 id="games-heading">My games</h1>
+      <form id="add-game">
+        <label for="game-name">Game name</label>
+        <div class="form-row">
+          <input id="game-name" maxlength="100" required autocomplete="off">
+          <button type="submit" id="save-game">Add game</button>
+        </div>
+      </form>
+      <nav aria-label="Your games">
+        <ul id="games-list" class="games-list"></ul>
+      </nav>
+    </aside>
+
+    <section class="content" aria-label="Game mods">
+      <div id="empty" class="empty">
+        <h2>Add a game to get started</h2>
+        <p>Keep your mods and tools together in a folder for each game.</p>
+      </div>
+      <section id="game" aria-labelledby="game-title" hidden>
+        <header class="game-header">
+          <h2 id="game-title" tabindex="-1"></h2>
+          <div class="actions">
+            <button type="button" id="add-mod" class="primary">Add mod</button>
+            <button type="button" id="open-folder">Open mods folder</button>
+          </div>
+        </header>
+        <p id="no-mods" class="muted">Choose a mod file to keep a copy here.</p>
+        <ul id="mods" class="mods"></ul>
+      </section>
+      <p id="status" class="muted" role="status"></p>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+  </main>
+</body>
+</html>

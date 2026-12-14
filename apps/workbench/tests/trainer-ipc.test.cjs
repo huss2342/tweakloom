@@ -92,3 +92,13 @@ test('IN_USE carries the holder mod and control after the fixed message, and not
   await assert.rejects(set(f.event,{controlId:'mod:fixture_lua-kit:0123456789abcdef01234567',value:1}),
     error=>error.message==='[TweakloomNative:IN_USE] Another running trainer changes this too.');
 });
+test('legacy added lane ID can stop and appear in conflicts but is not a folder ID', async()=>{
+  const f=fixture(),start=f.handlers.get('tweakloom:trainer:start'),set=f.handlers.get('tweakloom:trainer:set-value'),stop=f.handlers.get('tweakloom:trainer:stop');
+  await stop(f.event,{modId:'added:store-trainer'});
+  await assert.rejects(stop(f.event,{modId:'added:other'}));
+  await assert.rejects(start(f.event,{titleId:'fixture',variantId:'1',engine:'own',modId:'added:store-trainer'}));
+  f.controller.setValue=async()=>{throw new ControllerError('IN_USE',f.snapshot,{modId:'added:store-trainer'});};
+  await assert.rejects(set(f.event,{controlId:'mod:fixture_field-kit:0123456789abcdef01234567',value:1}),
+    /\[holder:added:store-trainer\]$/);
+  assert.deepEqual(f.calls,[['stop',{modId:'added:store-trainer'}]]);
+});

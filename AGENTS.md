@@ -1,6 +1,6 @@
 # Tweakloom — instructions for AI agents
 
-Tweakloom is a free, open-source (MIT) Windows app with two features: **trainers** and **maps**. It keeps a local library of your games, runs several trainers per game in several formats (DLL trainer packages, Cheat Engine tables, code-first Lua trainers, launch-only programs), with keys, an in-game overlay and offline maps. This file is the entry point for agents working in this repository. People should start with [`README.md`](README.md).
+Tweakloom is a free, open-source (MIT) desktop app. Windows supports trainers, control shortcuts, an in-game overlay and offline maps. Linux provides a portable workspace for user-added game mods and native Linux tools. This file is the entry point for agents working in this repository. People should start with [`README.md`](README.md).
 
 ## 1. Start here
 
@@ -18,7 +18,8 @@ Tweakloom/
 ├── README.md, LICENSE, notes.md, AGENTS.md
 ├── build.cmd                  # refresh the library pages, then build the app
 ├── library-contract.json      # what Sync may write and must never touch (generated; see tools/library_contract.py)
-├── apps/workbench/            # Electron desktop app (main process, page bridge, tests)
+├── apps/workbench/            # Windows and Linux Electron apps, packagers, and tests
+├── apps/datapack-sync/        # Optional HTTPS companion and signed feed exporter
 ├── apps/trainer-host/         # Rust Lua trainer host (Lua engine, memory broker, code-first declarations, CE pipe relay)
 ├── apps/trainer-input/        # native shortcut helper
 ├── apps/trainerlib-host/      # native host for trainer packages
@@ -35,7 +36,7 @@ Internal identifiers still say "mod": IPC channels `tweakloom:mods:*`, `modsBrid
 ## 3. Rules
 
 1. **Single-player or consenting private lobbies only.** No anti-cheat bypass, no stealth or detection evasion, no public-lobby manipulation, nothing that affects other players without their consent, no credential extraction, no redistribution of game binaries.
-2. **Offline app.** Tweakloom itself (app, pages, library refresh, native hosts) makes no network requests. People obtain library data separately. Tests in `tests/test_offline.py` enforce the offline boundary.
+2. **Offline app.** Tweakloom itself (app, pages, library refresh, native hosts) makes no network requests. The `apps/datapack-sync/` companion handles HTTPS on explicit request from Manage downloads. It writes receipt-owned packages under `data/library/_datapacks/`. Tests in `tests/test_offline.py` enforce the app boundary.
 3. **Trainer files stay local.** Keep all real trainers, library maps and artwork out of Git, including the author's own trainers. Keep third-party content labelled as such and require explicit consent bound to each trainer's file hashes before running it. Free use does not grant redistribution rights.
 4. **Sync never touches user data.** Every path Sync may write and every protected user store is listed in `library-contract.json`. A new user store must be registered there (`tests/test_library_contract.py` fails otherwise).
 5. **Privacy.** No personal paths, usernames, emails, tokens or secrets in commits, docs, screenshots or logs. Docs media use fictional fixtures only.

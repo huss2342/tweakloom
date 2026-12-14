@@ -28,22 +28,27 @@ BUILD = re.compile(r'(?:[0-9]{1,10}|any)\Z')
 def overlaps(root: Path, title: str, build: str | None = None) -> dict:
     if not TITLE.fullmatch(title) or len(title) > 128 or (build is not None and not BUILD.fullmatch(build)):
         return {'ok': False, 'schemaVersion': 1, 'error': {'code': 'INVALID_ID'}}
-    mods, unchecked = [], []
+    mods, unchecked, approved_sources = [], [], {}
     try:
         summaries = list_mods(root, title)['mods']
     except ModStoreError:
         summaries = []
     for summary in summaries:
         try:
-            # Nothing runs here, so the owner's run consent is not needed; the
-            # files must still be exactly the ones recorded.
+            # A managed trainer needs explicit consent even for the code-first
+            # Lua describe pass. Its source is checked again when read.
             info = runnable(root, title, summary['id'], require_acknowledged=False)
+            if summary.get('managed') and info['format'] == 'tweakloom-lua':
+                entry = info['entry']
+                digest = next(row['sha256'] for row in info['files'] if row['path'] == entry)
+                approved_sources[info['id']] = (entry, digest)
             mods.append((info['id'], info['format'], Path(info['folder']), info['entry']))
         except ModStoreError as error:
-            unchecked.append({'modId': summary['id'], 'reason': 'changed' if error.code == 'MOD_CHANGED' else 'unreadable'})
+            reason = {'MOD_CHANGED': 'changed', 'MOD_NOT_ACKNOWLEDGED': 'approval-required'}.get(error.code, 'unreadable')
+            unchecked.append({'modId': summary['id'], 'reason': reason})
     # Code-first Lua trainers are described by the shipped host, with no game.
     host = lua_describe.run_host(Path(root))
-    result = report(root, title, build=build, mods=mods,
+    result = report(root, title, build=build, mods=mods, approved_sources=approved_sources,
                     describe=lambda source: lua_describe.describe(source, run=host))
     result['unchecked'] = unchecked + result['unchecked']
     return result

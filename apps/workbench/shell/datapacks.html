@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none';">
+  <title>Manage downloads — Tweakloom</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="datapacks.css">
+  <script defer src="datapacks.js"></script>
+</head>
+<body>
+  <main id="downloads">
+    <header class="page-heading">
+      <h1>Manage downloads</h1>
+      <button id="downloads-close" type="button" class="button secondary">Back to library</button>
+    </header>
+
+    <form id="source-form" class="panel" aria-labelledby="source-heading">
+      <h2 id="source-heading">Datapack source</h2>
+      <fieldset id="source-inputs">
+        <label for="datapack-url">Datapack URL</label>
+        <div class="source-actions">
+          <input id="datapack-url" type="url" required maxlength="2048" spellcheck="false" autocomplete="off"
+            aria-describedby="url-help">
+          <button id="fetch-catalog" type="submit" class="button">Fetch catalog</button>
+        </div>
+        <p id="url-help" class="muted">Enter the publisher’s HTTPS catalog address. Fetching the catalog uses metadata only.</p>
+        <div id="saved-source-field" hidden>
+          <label for="saved-source">Saved source</label>
+          <select id="saved-source"><option value="">Choose a source</option></select>
+          <button id="manage-saved" type="button" class="button secondary" disabled>Manage installed packs offline</button>
+        </div>
+      </fieldset>
+    </form>
+
+    <p id="sync-status" role="status" aria-atomic="true"></p>
+    <p id="sync-error" class="notice error" role="alert" hidden></p>
+    <section id="sync-result" class="panel" aria-labelledby="sync-result-heading" hidden>
+      <h2 id="sync-result-heading" tabindex="-1">Changes saved</h2>
+      <p id="sync-result-detail"></p>
+      <button id="downloads-done" type="button" class="button">Open library</button>
+    </section>
+
+    <section id="catalog" aria-labelledby="catalog-heading" hidden>
+      <header class="section-heading">
+        <h2 id="catalog-heading" tabindex="-1">Catalog</h2>
+        <p id="publisher" class="muted"></p>
+      </header>
+      <form id="trust-form" class="panel" aria-labelledby="trust-heading" hidden>
+        <h3 id="trust-heading">Verify publisher</h3>
+        <p id="trust-message">Get the signing fingerprint directly from the publisher and compare it with this catalog.</p>
+        <code id="published-fingerprint" class="fingerprint"></code>
+        <fieldset id="trust-inputs">
+          <label for="publisher-key">Publisher fingerprint</label>
+          <div class="source-actions">
+            <input id="publisher-key" type="text" minlength="64" maxlength="64" pattern="[0-9a-fA-F]{64}"
+              required spellcheck="false" autocomplete="off" aria-describedby="trust-message">
+            <button type="submit" class="button secondary">Verify publisher</button>
+          </div>
+        </fieldset>
+      </form>
+
+      <div class="catalog-layout">
+        <section class="panel game-panel" aria-labelledby="game-heading">
+          <h3 id="game-heading">Games and content</h3>
+          <fieldset id="selection-inputs">
+            <div class="selectors" id="download-selectors">
+              <fieldset>
+                <legend>Game selection</legend>
+                <label class="check"><input type="radio" name="game-mode" value="installed" checked> Games on this PC</label>
+                <label class="check"><input type="radio" name="game-mode" value="custom"> Choose games</label>
+                <label class="check"><input type="radio" name="game-mode" value="all"> All games in this datapack</label>
+              </fieldset>
+              <fieldset>
+                <legend>Content</legend>
+                <label class="check"><input id="kind-trainer" type="checkbox" checked> Trainers</label>
+                <label class="check"><input id="kind-map" type="checkbox"> Maps</label>
+              </fieldset>
+            </div>
+            <p id="steam-scan-warning" class="notice muted" hidden>Steam scan was incomplete. Removal suggestions are unavailable.</p>
+            <label for="game-filter">Search games</label>
+            <input id="game-filter" type="search" maxlength="120" autocomplete="off">
+            <ul id="games" class="games" aria-label="Catalog games"></ul>
+            <div class="pagination">
+              <p id="game-count" class="muted"></p>
+              <div class="button-row">
+                <button id="prev-games" type="button" class="button secondary" hidden>Previous</button>
+                <button id="next-games" type="button" class="button secondary" hidden>Next</button>
+              </div>
+            </div>
+          </fieldset>
+        </section>
+
+        <section class="panel review-panel" aria-labelledby="review-heading">
+          <h3 id="review-heading" tabindex="-1">Review changes</h3>
+          <div class="button-row review-buttons">
+            <button id="review-changes" type="button" class="button secondary">Review changes</button>
+            <button id="sync-preview" type="button" class="button secondary">Sync</button>
+          </div>
+          <p id="review-note" class="muted"></p>
+          <dl id="change-totals" class="totals" hidden>
+            <div><dt>Download</dt><dd id="download-total"></dd></div>
+            <div><dt>Disk space</dt><dd id="disk-total"></dd></div>
+          </dl>
+          <details id="review-items" hidden>
+            <summary id="review-count"></summary>
+            <ul id="changes" class="changes"></ul>
+          </details>
+          <button id="apply-changes" type="button" class="button" disabled>Apply changes</button>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm-downloads" aria-labelledby="confirm-heading" aria-describedby="confirm-summary">
+    <h2 id="confirm-heading">Confirm changes</h2>
+    <p id="confirm-summary"></p>
+    <p id="confirm-removal" class="notice" hidden></p>
+    <div class="button-row confirm-buttons">
+      <button id="cancel-changes" type="button" class="button secondary" autofocus>Cancel</button>
+      <button id="confirm-changes" type="button" class="button">Apply changes</button>
+    </div>
+  </dialog>
+</body>
+</html>

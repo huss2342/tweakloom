@@ -26,8 +26,12 @@ const safe = (condition, detail) => {
   if (!condition) throw fail(detail);
 };
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const wanted = (name, instrumented) =>
-  (instrumented && INSTRUMENTED_FUSE_OVERRIDES.includes(name)) || FUSE_POLICY[name];
+const wanted = (name, { instrumented, platform }) => {
+  // Electron does not provide runtime ASAR integrity on Linux. We still
+  // verify the member inventory and checksum when packaging and testing it.
+  if (platform === 'linux' && name === 'EnableEmbeddedAsarIntegrityValidation') return false;
+  return (instrumented === true && INSTRUMENTED_FUSE_OVERRIDES.includes(name)) || FUSE_POLICY[name];
+};
 
 async function regular(filename, maximum) {
   safe(
@@ -60,12 +64,11 @@ async function validateInputs(executable, archive, expected) {
  * resource; it proves the fuses and the archive contents and says no more.
  */
 export async function applyWorkbenchHardening(executable, archive, expected, options = {}) {
-  const instrumented = options.instrumented === true;
   await validateInputs(executable, archive, expected);
   // An instrumented test copy re-enables only the two inspection fuses.
   const config = { version: FuseVersion.V1, strictlyRequireAllFuses: true };
   for (const name of Object.keys(FUSE_POLICY))
-    config[FuseV1Options[name]] = wanted(name, instrumented);
+    config[FuseV1Options[name]] = wanted(name, options);
   safe((await flipFuses(executable, config)) === 1, 'flipFuses reported a partial write');
   return verifyWorkbenchHardening(executable, archive, expected, options);
 }
@@ -83,7 +86,7 @@ export async function verifyWorkbenchHardening(executable, archive, expected, op
       state === FuseState.DISABLE || state === FuseState.ENABLE,
       `${name} has an unreadable fuse state`
     );
-    safe(state === (wanted(name, instrumented) ? FuseState.ENABLE : FuseState.DISABLE), `${name} differs from policy`);
+    safe(state === (wanted(name, options) ? FuseState.ENABLE : FuseState.DISABLE), `${name} differs from policy`);
     fuses[name] = state === FuseState.ENABLE;
   }
 

@@ -29,7 +29,7 @@ const LAUNCH_CODES = Object.freeze(['LAUNCH_NOT_ACKNOWLEDGED', 'LAUNCH_CHANGED',
 const CHEAT_ENGINE = /^cheatengine-(?:x86_64|i386)[^\\/]*\.exe$/i;
 const OVERLAP_KINDS = Object.freeze(['same', 'overlap']);
 const CERTAINTY = Object.freeze(['exact', 'likely']);
-const UNCHECKED = Object.freeze(['opaque', 'runtime-entries', 'changed', 'unreadable']);
+const UNCHECKED = Object.freeze(['opaque', 'runtime-entries', 'changed', 'unreadable', 'approval-required']);
 const MODS_DIR = 'Trainers';
 const FORMATS = Object.freeze(['tweakloom-lua', 'trainerlib', 'cheat-engine-table', 'launch-only']);
 const STATUSES = Object.freeze(['ok', 'changed', 'damaged', 'problems']);
@@ -112,6 +112,7 @@ function modOf(value) {
       !Number.isSafeInteger(value.file_count) || value.file_count < 1 || value.file_count > 256 ||
       !Number.isSafeInteger(value.bytes) || value.bytes < 0 || typeof value.acknowledged !== 'boolean' ||
       !hostingOf(value.format, value.hosting) ||
+      !(value.managed === undefined || (value.managed === true && /^dp-[a-f0-9]{40}$/.test(value.id))) ||
       !(value.copied_here === undefined || typeof value.copied_here === 'boolean') ||
       !(value.problems === undefined || problemsOf(value.problems))) return null;
   const controls = controlsOf(value.controls, true);
@@ -120,6 +121,7 @@ function modOf(value) {
   return { id: value.id, name: value.name.trim(), format: value.format, origin: 'third-party', status: value.status,
     fileCount: value.file_count, bytes: value.bytes, controls, warnings, acknowledged: value.acknowledged,
     hosting: value.hosting ?? null, derivedFrom, copiedHere: value.copied_here === true,
+    ...(value.managed ? { managed: true } : {}),
     problems: value.problems === undefined ? [] : problemsOf(value.problems) };
 }
 
@@ -452,7 +454,8 @@ function installModsIpc({ ipcMain, root, projectRoot, getMainWindow, getCurrentF
     let watched = 0;
     for (const mod of result.mods.slice(0, LIMITS.mods)) {
       // Lua mods, and copies made here: their title lives in their mod.json.
-      if (!record(mod) || (mod.format !== 'tweakloom-lua' && mod.copied_here !== true) || !modId(mod.id)) continue;
+      if (!record(mod) || mod.managed === true
+          || (mod.format !== 'tweakloom-lua' && mod.copied_here !== true) || !modId(mod.id)) continue;
       try {
         watcher.watchMod({ titleId: title, modId: mod.id, directory: path.join(modsRoot, title, mod.id) });
         watched += 1;

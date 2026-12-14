@@ -8,8 +8,8 @@ const TITLE = 'fiction', VARIANT = '20';
 const key = (prefix, n) => `${prefix}:${TITLE}:${String(n).repeat(24).slice(0, 24)}`;
 const failure = code => Object.assign(new Error('C:\\private\\secret.dll'), { code });
 
-// A fictional own-engine mod: the controller's own path (open/start/stop).
-function ownMod(controls, target = { processId: 123, creationTime: '789', gameVersion: 1 }) {
+// A fictional local session: the controller's own/CE path (open/start/stop).
+function ownMod(controls, target = { processId: 123, creationTime: '789', gameVersion: 1 }, engine = 'own') {
   const values = new Map(), finishes = [], calls = [];
   let revision = 0, phase = 'idle', ready = false, listener;
   const snapshot = () => ({ schema: 1, revision, phase, ready, error: null,
@@ -20,9 +20,9 @@ function ownMod(controls, target = { processId: 123, creationTime: '789', gameVe
       transportDisconnected: phase === 'closed' } });
   const publish = () => { revision++; listener?.(snapshot()); };
   const prepared = () => ({
-    engine: 'own', target,
-    plan: { ok: true, titleId: TITLE, variantId: VARIANT, engine: 'own', controls },
-    async open({ onChange }) {
+    engine, target,
+    plan: { ok: true, titleId: TITLE, variantId: VARIANT, engine, controls },
+    open({ onChange }) {
       listener = onChange;
       return { snapshot,
         async start() { phase = 'ready'; ready = true; publish(); return snapshot(); },
@@ -55,8 +55,8 @@ function setup({ base, added = {}, shortcuts, ...options } = {}) {
   });
   return { group, events, prepared, own };
 }
-const field = () => ownMod([{ id: key('mod', 2), name: 'Gold', type: 'number' },
-  { id: key('mod', 3), name: 'Fly', type: 'toggle' }]);
+const field = (engine = 'own') => ownMod([{ id: key('mod', 2), name: 'Gold', type: 'number' },
+  { id: key('mod', 3), name: 'Fly', type: 'toggle' }], undefined, engine);
 const startOwn = group => group.start({ titleId: TITLE, variantId: VARIANT, engine: 'own', modId: 'base-kit' });
 const startField = (group, modId = 'field-kit') =>
   group.start({ titleId: TITLE, variantId: VARIANT, engine: 'own', modId });
@@ -106,6 +106,45 @@ test('two mods run on one game together; stopping one restores only that mod', a
   const closed = await group.stop();
   assert.deepEqual([closed.phase, closed.ready], ['closed', false]);
   assert.equal(own.finishes.length, 1);
+});
+
+test('a library DLL and a legacy added Cheat Engine table have independent lanes and control IDs', async () => {
+  const library = ownMod([{ id: 'ref:20:library', name: 'Library', type: 'toggle' }]);
+  const added = { 'store-trainer': field('ce') };
+  const { group, prepared } = setup({ added,
+    prepare: async () => ({ ...library.prepared(), async launch() {
+      return { exited: new Promise(() => {}), async close() { return { retired: true }; } };
+    } }),
+    createServer: async () => ({ port: 1234, async waitForSession() { return {}; }, async close() {} }),
+    createSession: ({ onChange }) => library.prepared().open({ onChange }),
+  });
+  await group.start({ titleId: TITLE, variantId: VARIANT, modId: 'store-trainer' });
+  const both = await group.start({ titleId: TITLE, variantId: VARIANT, engine: 'ce', modId: 'store-trainer' });
+  assert.deepEqual(prepared, [['store-trainer', TITLE, VARIANT, 'ce']]);
+  assert.deepEqual(both.mods.map(mod => [mod.modId, mod.engine, mod.phase]),
+    [['store-trainer', 'trainerlib', 'ready'], ['added:store-trainer', 'ce', 'ready']]);
+  assert.deepEqual(both.controls.map(control => [control.id, control.modId]), [
+    ['ref:20:library', 'store-trainer'], [key('mod', 2), 'added:store-trainer'], [key('mod', 3), 'added:store-trainer'],
+  ]);
+  await group.setValue({ controlId: key('mod', 2), value: 15 });
+  assert.deepEqual(added['store-trainer'].calls, [[key('mod', 2), 15, undefined]]);
+  const one = await group.stop({ modId: 'added:store-trainer' });
+  assert.deepEqual(one.mods.map(mod => mod.phase), ['ready', 'closed']);
+  assert.equal(library.finishes.length, 0);
+  await group.stop({ modId: 'store-trainer' });
+  assert.equal(library.finishes[0].clean, true);
+});
+
+test('an explicit trainerlib engine still prepares the legacy added folder', async () => {
+  const calls = [];
+  const { group } = setup({
+    prepare: async () => assert.fail('an added trainer must not prepare the library trainer'),
+    prepareAdded: async (...args) => { calls.push(args); throw failure('GAME_NOT_RUNNING'); },
+  });
+  await rejects(group.start({ titleId: TITLE, variantId: VARIANT, engine: 'trainerlib', modId: 'store-trainer' }),
+    'GAME_NOT_RUNNING');
+  assert.deepEqual(calls, [[TITLE, VARIANT, 'store-trainer', 'trainerlib']]);
+  assert.equal(group.state().mods[0].modId, 'added:store-trainer');
 });
 
 test('one game at a time: a mod for another game waits for the running ones to stop', async () => {
@@ -165,7 +204,7 @@ test('control and selection requests are validated before any mod is touched', a
   for (const input of [null, {}, { titleId: TITLE }, { titleId: TITLE, variantId: VARIANT, engine: 'ce' },
     { titleId: TITLE, variantId: VARIANT, modId: 'Bad_Name', engine: 'own' },
     { titleId: TITLE, variantId: VARIANT, engine: 'own' },
-    { titleId: TITLE, variantId: VARIANT, engine: 'own', modId: 'store-trainer' },
+    { titleId: TITLE, variantId: VARIANT, engine: 'own', modId: 'added:store-trainer' },
     { titleId: TITLE, variantId: VARIANT, modId: 'field-kit' },
     { titleId: TITLE, variantId: VARIANT, engine: 'own', extra: 1 }])
     await rejects(group.start(input), 'INVALID_REQUEST');
@@ -239,6 +278,24 @@ test('IN_USE keeps its holder and share reaches the own session', async () => {
   assert.deepEqual(added['field-kit'].calls.at(-1), [key('mod', 2), 5, { share: true }]);
   // A third-party trainer cannot share: there is nothing it could check.
   await rejects(group.setValue({ controlId: key('mod', 11), value: 1, share: 'yes' }), 'INVALID_REQUEST');
+});
+
+test('a conflicting legacy added store-trainer names its added lane', async () => {
+  const holder = { modId: 'store-trainer', controlId: key('mod', 2) };
+  const base = ownMod([{ id: key('mod', 11), name: 'Speed', type: 'toggle' }]);
+  base.extra = { [key('mod', 11)]: { coveredBy: holder } };
+  base.refuse = () => Object.assign(new Error('claimed'), { code: 'IN_USE', holder });
+  const { group } = setup({ base, added: { 'store-trainer': field() } });
+  await startField(group, 'store-trainer');
+  const both = await startOwn(group);
+  const expected = { ...holder, modId: 'added:store-trainer' };
+  assert.deepEqual(both.controls.find(control => control.id === key('mod', 11)).coveredBy, expected);
+  await assert.rejects(group.setValue({ controlId: key('mod', 11), value: 1 }), error => {
+    assert.equal(error.code, 'IN_USE');
+    assert.deepEqual(error.detail, expected);
+    return true;
+  });
+  await group.stop();
 });
 
 test('added mods join the shortcut plan by display name, then folder name', async () => {

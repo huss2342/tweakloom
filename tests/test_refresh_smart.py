@@ -346,7 +346,7 @@ def test_generator_code_that_cannot_be_analysed_runs_the_full_refresh(library, c
 # The index reads no trainer: the Lua helper, lua_describe and own_locations serve
 # added trainers only, so a rebuilt helper is never an index input.
 REVIEWED_INDEX = {
-    '__init__.py', '__main__.py', 'catalog_publication.py', 'files.py',
+    '__init__.py', '__main__.py', 'catalog_publication.py', 'datapacks.py', 'files.py', 'library_covers.py',
     'manifests.py', 'mirror_catalog.py', 'mirror_config.py', 'mirror_map_tiles.py',
     'title_identity.py',
     'cli.py:main', 'cli.py:cmd_mirror_index', 'cli.py:_workbench_root', 'cli.py:_mirror_settings',
@@ -355,6 +355,7 @@ REVIEWED_INDEX = {
 }
 # What renders and writes a map page (PAGE_ROOTS), definition by definition.
 REVIEWED_PAGES = {
+    'datapacks.py:MAP_JSON_MAX_BYTES',
     'files.py:PlainDirectories',
     'files.py:atomic_write_utf8',
     'files.py:ensure_plain_directory',
@@ -1172,6 +1173,7 @@ def test_a_schema_4_receipt_proves_a_moved_constant_against_the_committed_source
 # The units key covers only what a recorded index unit depends on.
 
 REVIEWED_UNITS = {
+    'datapacks.py:MAP_JSON_MAX_BYTES',
     'files.py:reject_link',
     'files.py:require_plain_path',
     'mirror_catalog.py:BuildStats',
@@ -1197,6 +1199,7 @@ REVIEWED_UNITS = {
     'mirror_catalog.py:MirrorCatalog._collect_assets',
     'mirror_catalog.py:MirrorCatalog._first_available_image',
     'mirror_catalog.py:MirrorCatalog._games_folder',
+    'mirror_catalog.py:MirrorCatalog._insert_maps',
     'mirror_catalog.py:MirrorCatalog._listing_state',
     'mirror_catalog.py:MirrorCatalog._map_unit',
     'mirror_catalog.py:MirrorCatalog._path_state',

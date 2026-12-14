@@ -103,6 +103,11 @@ python -m trainerctl mirror-index build --maps deep
 python -m trainerctl mirror-index browse
 ```
 
+Choose **Get trainers and maps** on first launch or **View › Manage downloads** to
+fetch a publisher’s catalog, preview the selected packages, and confirm the
+download. The separate `apps/datapack-sync/` companion performs HTTPS transfers.
+The desktop and local refresh continue to use local files. [Datapack hosting guide](../../docs/project/DATAPACK_HOSTING.md)
+
 The full browse command builds offline map pages and can take minutes on a large
 index. `build.cmd` at the root refreshes the library pages (reusing unchanged index
 units and map pages) and then rebuilds the app; `--no-refresh` and `--full-refresh`

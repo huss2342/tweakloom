@@ -63,6 +63,20 @@ test('wrong engine bytes fail before any native spawn',async t=>{
   const f=await fixture(t); await fs.appendFile(path.join(f.root,f.rows[0].path),'tamper');
   await assert.rejects(f.prepare('fixture-game','1'),e=>e.code==='RUNTIME_INVALID'); assert.equal(f.children.length,0);
 });
+test('a managed DLL is read only from its own verified object path',async t=>{
+  const f=await fixture(t);
+  const modId='dp-'+'a'.repeat(40);
+  const relative=`data/library/_datapacks/objects/${'b'.repeat(64)}/trainer/${modId}/binaries/fixture.dll`;
+  f.plan.modId=modId;
+  await assert.rejects(f.prepare('fixture-game','1',{modId}),error=>error.code==='TOOL_FAILED');
+  f.plan.binary.path=relative;
+  await f.put(relative,native());
+  const context=await f.prepare('fixture-game','1',{modId});
+  const host=await context.launch({port:12345,clientId:'fixture-client',trainerSessionId:'fixture-session'});
+  assert.ok(f.children[0].args[1].includes(path.join(f.root,relative)));
+  await host.close();
+  await context.finish({clean:true,snapshot:{phase:'closed'}});
+});
 test('changed PID birth after preparation fails before native spawn',async t=>{
   const f=await fixture(t); const context=await f.prepare('fixture-game','1');f.target.creationTime='134123456789012346';
   await assert.rejects(context.launch({port:123,clientId:'x',trainerSessionId:'y'}),e=>e.code==='TARGET_CHANGED' && wasNotStarted(e));assert.equal(f.children.length,0);

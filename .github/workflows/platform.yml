@@ -157,7 +157,7 @@ jobs:
       - name: Install test and build dependencies
         run: python -m pip install -e ".[dev]" build
       - name: Run offline Python tests with fictional fixtures
-        run: python -m pytest tests/ -q -p no:cacheprovider
+        run: python -m pytest tests/ apps/datapack-sync/tests/ -q -p no:cacheprovider
       - name: Build wheel in an isolated build environment
         run: python -m build --wheel
       - name: Smoke test the installed wheel outside the checkout

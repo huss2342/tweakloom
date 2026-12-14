@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Get Tweakloom for Windows or Linux and keep your game mods and tools together.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <title>Tweakloom — Game mods and tools</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="release.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap site-header">
+    <a class="brand" href="./" aria-label="Tweakloom home"><span class="mark" aria-hidden="true">t</span> tweakloom</a>
+    <nav aria-label="Main navigation">
+      <a href="#install">Install</a>
+      <a href="#datapacks">Datapacks</a>
+      <a href="https://github.com/huss2342/tweakloom">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Trainers, maps and game mods</h1>
+        <p class="intro">Keep your mods and tools together. Use trainer controls, offline maps, and optional datapacks on Windows.</p>
+        <div class="actions">
+          <div>
+            <a class="button primary" id="windows-download" href="https://github.com/huss2342/tweakloom/releases">View Windows releases</a>
+            <p class="release-status" id="windows-status" role="status">Windows x64 · Portable ZIP</p>
+          </div>
+          <div>
+            <a class="button secondary" id="linux-download" href="https://github.com/huss2342/tweakloom/releases">View Linux releases</a>
+            <p class="release-status" id="linux-status" role="status">Linux x64 · Portable archive</p>
+          </div>
+        </div>
+      </div>
+
+      <figure class="preview">
+        <img src="game-page.png" width="1280" height="800" alt="Tweakloom game page with tabs for trainers, maps, and details, plus controls for starting a trainer and showing its overlay">
+        <figcaption>Windows app · Fictional game shown</figcaption>
+      </figure>
+    </section>
+
+    <div class="setup">
+      <section id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install on Windows</h2>
+        <ol>
+          <li>Download <code>Tweakloom-windows-x64.zip</code>.</li>
+          <li>Extract the entire ZIP into a folder.</li>
+          <li>Open <code>Tweakloom.exe</code> from that folder.</li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="linux-title">
+        <h2 id="linux-title">Install on Linux</h2>
+        <ol>
+          <li>Download <code>Tweakloom-linux-x64.tar.gz</code>.</li>
+          <li>Extract the whole archive to a writable folder.</li>
+          <li>Open <code>Tweakloom</code> or run <code>./Tweakloom</code> from the extracted folder.</li>
+        </ol>
+        <p>Add a game, then choose <strong>Add mod</strong>. You can run compatible Linux x64 tools after confirming. Imported files live in the app’s <code>Trainers/</code> folder.</p>
+      </section>
+
+      <section id="datapacks" class="datapacks" aria-labelledby="datapacks-title">
+        <h2 id="datapacks-title">Add a datapack on Windows</h2>
+        <p>Open <strong>Get trainers and maps</strong> on first launch or <strong>View → Manage downloads</strong> later. Paste a publisher’s catalog URL and verify their signing fingerprint.</p>
+        <p>Preview the size, then install packs for your Steam games, select games yourself, or choose the full catalog. You can also add trainers and library files you already have.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap site-footer">
+    <span>Free and open source</span>
+    <a href="https://github.com/huss2342/tweakloom/blob/main/LICENSE">MIT License</a>
+    <a href="https://github.com/huss2342/tweakloom/issues">Report an issue</a>
+  </footer>
+</body>
+</html>

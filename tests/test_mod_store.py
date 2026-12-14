@@ -1,9 +1,13 @@
 """Trainers people add to a game (Trainers/<title>/<mod>/): fictional fixtures only, nothing is run."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shutil
 import struct
+import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -226,6 +230,37 @@ def test_add_copies_exactly_the_previewed_bytes_and_records_them(root: Path, dow
     assert code(mod_store.add, root, 'con', source, 'x', preview['sha256']) == 'MOD_TITLE_INVALID'
 
 
+def test_new_imports_and_loose_folders_leave_the_library_id_reserved(root: Path, downloads: Path):
+    source = lua_project(downloads)
+    imported = mod_store.add(root, TITLE, source, 'Store trainer', mod_store.detect(source)['sha256'])
+    assert imported['id'] == 'store-trainer-2'
+
+    games = root / 'Trainers' / TITLE
+    lua_project(games, 'store-trainer')
+    configured = mod_store.setup(root, TITLE, 'store-trainer')
+    assert configured['id'] == 'store-trainer-3'
+    assert configured['name'] == 'store-trainer'
+    assert not (games / 'store-trainer').exists()
+    assert (games / configured['id'] / 'src' / 'main.lua').read_text(encoding='utf-8') == '-- fictional\n'
+
+
+def test_legacy_library_id_still_lists_with_its_saved_control_ids(root: Path, downloads: Path):
+    source = lua_project(downloads)
+    added = mod_store.add(root, TITLE, source, 'Legacy trainer', mod_store.detect(source)['sha256'])
+    games = root / 'Trainers' / TITLE
+    legacy = games / 'store-trainer'
+    (games / added['id']).rename(legacy)
+    file = legacy / 'mod.json'
+    saved = json.loads(file.read_text(encoding='utf-8'))
+    saved['id'] = 'store-trainer'
+    old_bytes = json.dumps(saved).encode('utf-8')
+    file.write_bytes(old_bytes)
+    listed, = mod_store.list_mods(root, TITLE)['mods']
+    assert listed['id'] == 'store-trainer'
+    assert listed['controls'][0]['id'] == _control_key('mod', f'{TITLE}_store-trainer', 'god-mode')
+    assert file.read_bytes() == old_bytes
+
+
 def test_list_shows_mods_and_anything_copied_in_by_hand(root: Path, downloads: Path):
     package = trainer_package(downloads)
     mod_store.add(root, TITLE, package, 'Community trainer', mod_store.detect(package)['sha256'])
@@ -429,7 +464,7 @@ def test_runnable_needs_unchanged_files_and_an_accepted_warning(root: Path, down
     assert mod_store.acknowledge(root, TITLE, 'community-trainer', sha)['status'] == 'ok'
     assert mod_store.runnable(root, TITLE, 'community-trainer')['acknowledged'] is True
     document = json.loads((folder / 'mod.json').read_text(encoding='utf-8'))
-    assert document['runAcknowledged']['sha256'] == sha
+    assert document['runAcknowledged'] is None
 
     # An edited file is never run silently: review and accept again.
     dll = folder / 'binaries' / 'Trainer_1_0000000000.dll'
@@ -440,15 +475,38 @@ def test_runnable_needs_unchanged_files_and_an_accepted_warning(root: Path, down
     mod_store.acknowledge(root, TITLE, 'community-trainer', edited)
     assert mod_store.runnable(root, TITLE, 'community-trainer')['sha256'] == edited
 
-    # A hand-written acknowledgement for other bytes does not count; a malformed one is refused.
+    # An old embedded acknowledgement is ignored even when the exact bytes match.
+    consent = root / '.workbench' / 'mod-consents' / TITLE / 'community-trainer.json'
+    consent.unlink()
     document = json.loads((folder / 'mod.json').read_text(encoding='utf-8'))
-    document['runAcknowledged'] = {'sha256': 'c' * 64, 'utc': '2026-12-01T00:00:00Z'}
+    document['runAcknowledged'] = {'sha256': edited, 'utc': '2026-12-01T00:00:00Z'}
     (folder / 'mod.json').write_text(json.dumps(document), encoding='utf-8')
+    assert mod_store.review(root, TITLE, 'community-trainer')['acknowledged'] is False
     assert code(mod_store.runnable, root, TITLE, 'community-trainer') == 'MOD_NOT_ACKNOWLEDGED'
     document['runAcknowledged'] = {'sha256': 'yes'}
     (folder / 'mod.json').write_text(json.dumps(document), encoding='utf-8')
     assert code(mod_store.runnable, root, TITLE, 'community-trainer') == 'MOD_JSON_INVALID'
     assert code(mod_store.runnable, root, TITLE, 'missing') == 'MOD_UNKNOWN'
+
+
+def test_copying_a_trainer_folder_requires_fresh_consent(root: Path, downloads: Path, tmp_path: Path):
+    source = lua_project(downloads)
+    sha = mod_store.detect(source)['sha256']
+    mod_id = mod_store.add(root, TITLE, source, 'Field Kit', sha)['id']
+    mod_store.acknowledge(root, TITLE, mod_id, sha)
+    original = root / 'Trainers' / TITLE / mod_id
+
+    recipient = tmp_path / 'recipient'
+    shutil.copytree(original, recipient / 'Trainers' / TITLE / mod_id)
+    assert mod_store.list_mods(recipient, TITLE)['mods'][0]['acknowledged'] is False
+    assert code(mod_store.runnable, recipient, TITLE, mod_id) == 'MOD_NOT_ACKNOWLEDGED'
+    assert mod_store.runnable(root, TITLE, mod_id)['acknowledged'] is True
+
+    # A different folder at the same ID is a fresh install, even in this workspace.
+    original.rename(tmp_path / 'original-trainer')
+    shutil.copytree(tmp_path / 'original-trainer', original)
+    assert code(mod_store.runnable, root, TITLE, mod_id) == 'MOD_NOT_ACKNOWLEDGED'
+    assert mod_store.acknowledge(root, TITLE, mod_id, sha)['acknowledged'] is True
 
 
 def test_review_shows_the_bytes_the_warning_accepts_and_how_a_dll_runs(root: Path, downloads: Path):
@@ -617,7 +675,7 @@ def test_make_my_copy_is_editable_and_stays_third_party(root: Path, downloads: P
     copy = mod_store.copy_mod(root, TITLE, 'field-kit')
     assert copy['id'] == 'field-kit-my-copy' and copy['name'] == 'Field Kit (my copy)'
     assert copy['origin'] == 'third-party' and copy['derived_from'] == {'modId': 'field-kit', 'name': 'Field Kit'}
-    assert copy['acknowledged'] is True  # identical bytes: the consent carries over
+    assert copy['acknowledged'] is False  # approval belongs to the original trainer
     assert copy['copied_here'] is True
     assert mod_store.mod_summary(root, TITLE, 'field-kit')['copied_here'] is False
     original = mod_store.mod_summary(root, TITLE, 'field-kit')
@@ -670,6 +728,129 @@ def fake_describe(replies: dict):
         return {'ok': True, 'document': CONTROLS, 'locations': None, 'name': 'Speed kit', 'game': 'example-game',
                 'lines': [{'control': 'god-mode', 'line': 2}]}
     return run
+
+
+@pytest.fixture
+def managed_package(root, monkeypatch):
+    from trainerctl import datapacks
+    from trainerctl.library_layout import LIBRARY_ROOT
+
+    active = []
+    monkeypatch.setattr(mod_store, 'managed_trainers',
+                        lambda data_root, title: tuple(active) if data_root == root and title == TITLE else ())
+
+    def install(format_name, filename, content):
+        pack = datapacks.InstalledPack('Fixture', 'a' * 64, 'test-trainer', TITLE, 'Example Game', ('42',),
+                                      'trainer', hashlib.sha256(str(len(active)).encode()).hexdigest(), '')
+        folder = pack.object_path(root / LIBRARY_ROOT)
+        archive_path = folder / mod_store.MANAGED_PACKAGE
+        archive_path.parent.mkdir(parents=True)
+        manifest = {'schema': mod_store.PACKAGE_SCHEMA, 'version': mod_store.PACKAGE_VERSION, 'name': 'Managed fixture',
+                    'format': format_name, 'entry': filename, 'files': [{
+                        'path': filename, 'bytes': len(content), 'sha256': hashlib.sha256(content).hexdigest()}],
+                    'origin': 'third-party', 'derivedFrom': None, 'exported': {'utc': '2026-01-01T00:00:00Z'}}
+        with zipfile.ZipFile(archive_path, 'x') as archive:
+            archive.writestr(mod_store.PACKAGE_MANIFEST, json.dumps(manifest))
+            archive.writestr('files/' + filename, content)
+        files = mod_store.stage_managed_trainer(folder, pack.fingerprint, {
+            'id': pack.package_id, 'game_id': pack.game_id, 'kind': 'trainer'},
+            {mod_store.MANAGED_PACKAGE: hashlib.sha256(archive_path.read_bytes()).hexdigest()})
+        raw = json.dumps(files, sort_keys=True, separators=(',', ':')).encode()
+        (folder / '.receipt.json').write_bytes(raw)
+        pack = replace(pack, inventory=hashlib.sha256(raw).hexdigest())
+        active.append(pack)
+        return pack, folder / 'trainer' / pack.trainer_id
+
+    return install, active
+
+
+def test_managed_code_requires_local_exact_consent_and_leaves_personal_data(
+        root, downloads, monkeypatch, managed_package):
+    install, active = managed_package
+    calls = []
+
+    def describe(source):
+        calls.append(source)
+        return fake_describe({})(source)
+
+    monkeypatch.setattr(mod_store, '_describe_runner', describe)
+    table = downloads / 'Private.CT'
+    table.write_bytes(TABLE)
+    personal = mod_store.add(root, TITLE, table, 'Personal trainer', mod_store.detect(table)['sha256'])
+    pack, folder = install('tweakloom-lua', 'mod.lua', CODE_FIRST.encode())
+    mod_id = pack.trainer_id
+    normalized = (folder / mod_store.MOD_FILE).read_bytes()
+    rows = mod_store.list_mods(root, TITLE)['mods']
+    assert [row['id'] for row in rows] == [personal['id'], mod_id]
+    assert rows[-1]['status'] == 'ok' and rows[-1]['managed'] and rows[-1]['controls'] == []
+    review = mod_store.review(root, TITLE, mod_id)
+    assert not review['acknowledged']
+    assert code(mod_store.runnable, root, TITLE, mod_id, require_acknowledged=False) == 'MOD_NOT_ACKNOWLEDGED'
+    assert not calls
+
+    approved = mod_store.acknowledge(root, TITLE, mod_id, review['sha256'])
+    assert approved['acknowledged'] and approved['controls']
+    assert calls == [CODE_FIRST]
+    info = mod_store.runnable(root, TITLE, mod_id)
+    assert info['folder'] == folder and info['steam_app_ids'] == ('42',)
+    assert mod_store.restrict_trainer_correlations(info, ['steam:1', 'steam:42']) == ['steam:42']
+    assert code(mod_store.restrict_trainer_correlations, info, ['steam:1']) == 'MOD_VARIANT'
+    assert (folder / mod_store.MOD_FILE).read_bytes() == normalized
+
+    (folder / 'mod.lua').write_bytes(CODE_FIRST.replace('Speed', 'Other').encode())
+    assert mod_store.mod_summary(root, TITLE, mod_id)['status'] == 'changed'
+    assert code(mod_store.review, root, TITLE, mod_id) == 'MOD_CHANGED'
+    assert code(mod_store.runnable, root, TITLE, mod_id) == 'MOD_CHANGED'
+    assert code(mod_store.acknowledge, root, TITLE, mod_id, review['sha256']) == 'MOD_CHANGED'
+    assert calls == [CODE_FIRST]
+    updated, new_folder = install('tweakloom-lua', 'mod.lua', CODE_FIRST.encode())
+    active.remove(pack)
+    assert updated.trainer_id == mod_id and new_folder != folder
+    assert (new_folder / mod_store.MOD_FILE).read_bytes() == normalized
+    assert not mod_store.review(root, TITLE, mod_id)['acknowledged']
+    assert (root / 'Trainers' / TITLE / personal['id'] / 'Private.CT').read_bytes() == TABLE
+    assert code(mod_store.copy_mod, root, TITLE, mod_id) == 'MOD_COPY_UNSUPPORTED'
+    assert code(mod_store.rename, root, TITLE, mod_id, 'Some name') == 'MOD_UNKNOWN'
+
+
+def test_managed_table_receipt_pins_the_normalized_files_and_active_title(root, managed_package, monkeypatch):
+    from trainerctl import datapacks
+    from trainerctl.library_layout import DATAPACK_STATE, LIBRARY_ROOT
+    from trainerctl.mirror_catalog import MirrorCatalog
+    from tools import ce_target
+
+    monkeypatch.setattr(mod_store, 'managed_trainers', datapacks.managed_trainers)
+    install, _ = managed_package
+    pack, folder = install('cheat-engine-table', 'Fixture.CT', TABLE)
+    mod_id = pack.trainer_id
+    row = {'id': pack.package_id, 'game_id': pack.game_id, 'title': pack.title,
+           'steam_app_ids': list(pack.steam_app_ids), 'kind': pack.kind, 'object': pack.object_id,
+           'inventory': pack.inventory}
+    library = root / LIBRARY_ROOT
+    (library / DATAPACK_STATE).write_text(json.dumps({'schema': 1, 'sources': {
+        pack.fingerprint: {'publisher': pack.publisher, 'packages': {pack.package_id: row}}}}), encoding='utf-8')
+    catalog = MirrorCatalog(library, root=root)
+    catalog.build(maps_mode='skip')
+    with catalog.reading() as connection:
+        title, = connection.execute('SELECT stable_id FROM datapack_trainers').fetchone()
+    reviewed = mod_store.review(root, title, mod_id)
+    mod_store.acknowledge(root, title, mod_id, reviewed['sha256'])
+    variant = datapacks.steam_variant_id('42')
+    snapshot = ce_target.snapshot(root, title, variant, mod_id,
+                                  discover=lambda plan: {'ok': True, 'ids': plan['correlationIds']})
+    project = snapshot['project']
+    assert snapshot['target'] == {'ok': True, 'ids': ['steam:42']}
+    assert project['ok'] and project['table']['path'] == (folder / 'Fixture.CT').relative_to(root).as_posix()
+    assert code(mod_store.runnable, root, 'other-game', mod_id) == 'MOD_UNKNOWN'
+    document = folder / mod_store.MOD_FILE
+    document.write_bytes(document.read_bytes().replace(b'Managed fixture', b'Altered fixture'))
+    assert code(mod_store.runnable, root, title, mod_id) == 'MOD_CHANGED'
+    assert mod_store.list_mods(root, title)['mods'] == []
+
+
+def test_managed_publisher_cannot_enable_launch_only(managed_package):
+    install, _ = managed_package
+    assert code(install, 'launch-only', 'Fixture.exe', pe(dll=False)) == 'MOD_PACKAGE_INVALID'
 
 
 def test_code_first_lua_is_detected_through_the_describe_pass(root: Path, downloads: Path,

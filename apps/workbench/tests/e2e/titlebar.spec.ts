@@ -95,9 +95,16 @@ test('title bar sits above every main-window page without covering content', asy
     await page.setViewportSize({ width: 1440, height: 900 });
     await expectClear(page, ['.sidebar', '.brand', '#page-title', '.content']);
     const pin = await page.locator('#tl-titlebar-pin').boundingBox();
-    // Immediately left of the native caption buttons (about 138px at 100%).
-    expect(pin!.x + pin!.width).toBeLessThanOrEqual(1440 - 100);
-    expect(pin!.x + pin!.width).toBeGreaterThanOrEqual(1440 - 160);
+    // Use the native caption boundary. A small Windows desktop can constrain
+    // that area even when Playwright emulates a wider page viewport.
+    const captionLeft = await page.evaluate(() => {
+      const overlay = (navigator as Navigator & {
+        windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect };
+      }).windowControlsOverlay;
+      const area = overlay?.visible ? overlay.getTitlebarAreaRect() : null;
+      return area && area.width > 0 ? Math.min(innerWidth, area.right) : innerWidth - 138;
+    });
+    expect(pin!.x + pin!.width).toBeCloseTo(captionLeft, 0);
     await snap(page, 'library-1440', testInfo);
     await page.evaluate(() => window.scrollTo(0, 600));
     expect(await page.evaluate(() => Math.round(document.querySelector('.sidebar')!.getBoundingClientRect().top)))

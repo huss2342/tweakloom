@@ -409,8 +409,9 @@ No game was attached.
   earlier one stays resident (`GAME_RESTART_REQUIRED`); own, external trainers and added mods are not.
   Records from earlier versions are read and never rewritten.
 - **Group controller** (`desktop/trainer-group.cjs`). One game at a time, any number of mods, one lane
-  (single-session controller) per mod: `store-trainer` or an added trainer's folder name (the
-  owner project's `my-project` lane was removed 2026-12-09).
+  (single-session controller) per mod. `store-trainer` names the library lane, and added trainers
+  normally use their folder name. A legacy added `store-trainer` folder uses `added:store-trainer`
+  as its runtime lane and keeps its folder and control IDs. New imports reserve `store-trainer`.
   The snapshot keeps every single-session field and adds `mods[]` and `modId` per control. Requests
   route by control ID. `stop()` stops every mod, `stop({modId})` one mod.
 - **Shared own host** (`desktop/own-session.cjs` `createOwnHost`, pooled in `own-runtime.cjs`). Every

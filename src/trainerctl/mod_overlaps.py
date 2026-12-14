@@ -22,6 +22,7 @@ site whose width is unknown (an injection point) is taken as five bytes.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -118,7 +119,8 @@ def _code_first_entry(directory: Path) -> Path | None:
     return scripts[0] if len(scripts) == 1 else None
 
 
-def lua_targets(mod_id: str, directory: Path, key, *, build: str | None, describe=None) -> list[Target]:
+def lua_targets(mod_id: str, directory: Path, key, *, build: str | None, describe=None,
+                approved_source: tuple[str, str] | None = None) -> list[Target]:
     """One target per (control, binding, build) declared by a Lua project folder:
     its controls.json and locations.json, or (code-first, no controls.json) the
     declarations in its Lua file as ``describe`` reports them."""
@@ -127,11 +129,16 @@ def lua_targets(mod_id: str, directory: Path, key, *, build: str | None, describ
         controls = authoring.read_controls(directory / authoring.OWNER_CONTROLS_NAME, single_link=True)
         locations = None
     else:
-        entry = _code_first_entry(directory)
+        entry = directory / approved_source[0] if approved_source else _code_first_entry(directory)
         if entry is None:
             raise ValueError('no Lua file')
         require_plain_path(entry)
-        source = entry.read_bytes()[:authoring.MAX_LUA_BYTES + 1].decode('utf-8')
+        with entry.open('rb') as stream:
+            raw = stream.read(authoring.MAX_LUA_BYTES + 1)
+        if (approved_source is not None
+                and (entry.relative_to(directory).as_posix(), hashlib.sha256(raw).hexdigest()) != approved_source):
+            raise ValueError('approved Lua source changed')
+        source = raw.decode('utf-8')
         if not lua_describe.is_code_first(source):
             raise ValueError('not code-first')
         described = describe(source)
@@ -262,7 +269,8 @@ def overlaps(targets: list[Target]) -> list[dict]:
             for (kind, certainty), first, second in (found[pair] for pair in sorted(found))]
 
 
-def report(root: Path, title: str, *, build: str | None = None, mods=None, describe=None) -> dict:
+def report(root: Path, title: str, *, build: str | None = None, mods=None, describe=None,
+           approved_sources: dict[str, tuple[str, str]] | None = None) -> dict:
     """Every comparable trainer of one title, compared pairwise.
 
     ``mods``: the added trainers as ``[(mod_id, format, folder, entry)]``. The
@@ -271,12 +279,14 @@ def report(root: Path, title: str, *, build: str | None = None, mods=None, descr
     """
     targets: list[Target] = []
     unchecked: list[dict] = []
+    approved_sources = approved_sources or {}
     from .mod_store import control_key
     for mod_id, fmt, folder, entry in mods or []:
         key = (lambda m: lambda identity: control_key(title, m, identity))(mod_id)
         try:
             if fmt == 'tweakloom-lua':
-                targets += lua_targets(mod_id, folder, key, build=build, describe=describe)
+                targets += lua_targets(mod_id, folder, key, build=build, describe=describe,
+                                       approved_source=approved_sources.get(mod_id))
             elif fmt == 'cheat-engine-table':
                 found, partial = table_targets(mod_id, folder / entry, key)
                 targets += found

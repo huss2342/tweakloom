@@ -7,7 +7,11 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 if (-not $OutputRoot) { $OutputRoot = Join-Path $repoRoot '.workbench/native-adapter-2026-11-17/trainerlib-host-internal' }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
-$vsRoot = 'C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Auxiliary/Build'
+$vc = @('Community', 'Enterprise') | ForEach-Object { Join-Path $env:ProgramFiles "Microsoft Visual Studio/2022/$_/VC" } |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Tools/MSVC/14.37.32822') -PathType Container } |
+    Select-Object -First 1
+if (!$vc) { throw 'Installed Visual Studio 2022 MSVC 14.37.32822 is required.' }
+$vsRoot = Join-Path $vc 'Auxiliary/Build'
 $architectures = if ($Architecture -eq 'all') { @('x64', 'x86') } else { @($Architecture) }
 foreach ($arch in $architectures) {
     $buildDir = Join-Path $OutputRoot $arch
@@ -27,6 +31,7 @@ foreach ($arch in $architectures) {
     $commands = @(
         "@call `"$vcvars`" -vcvars_ver=14.37 >nul",
         'if errorlevel 1 exit /b 1',
+        'if not "%VCToolsVersion%"=="14.37.32822" exit /b 1',
         "cl /nologo /std:c++17 /W4 /WX /O2 /MT /EHsc /DUNICODE /D_UNICODE /guard:cf `"$source`" `"$guardian`" `"$injector`" /Fe:`"$hostExe`" /Fo:`"$buildDir/`" /link /DYNAMICBASE /NXCOMPAT /GUARD:CF",
         'if errorlevel 1 exit /b 1',
         "cl /nologo /std:c++17 /W4 /WX /O2 /MT /EHsc /LD /DUNICODE /D_UNICODE /guard:cf `"$bootstrap`" /Fe:`"$bootstrapDll`" /Fo:`"$buildDir/bootstrap.obj`" /link /DYNAMICBASE /NXCOMPAT /GUARD:CF",

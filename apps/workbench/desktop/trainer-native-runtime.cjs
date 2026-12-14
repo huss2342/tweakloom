@@ -44,6 +44,16 @@ function inside(root, relative) {
         || /^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)/i.test(part))) fail('UNSAFE_PATH');
   return path.join(root, ...relative.split('/'));
 }
+function addedTrainerPath(relative, titleId, modId, { direct = false } = {}) {
+  if (typeof relative !== 'string') return false;
+  const parts = relative.split('/');
+  if (parts.some(part => !part || part === '.' || part === '..')) return false;
+  if (parts[0] === 'Trainers' && parts[1] === titleId && parts[2] === modId)
+    return direct ? parts.length === 4 : parts.length >= 4;
+  return /^dp-[a-f0-9]{40}$/.test(modId) && parts.length >= 8
+    && parts.slice(0, 4).join('/') === 'data/library/_datapacks/objects'
+    && /^[a-f0-9]{64}$/.test(parts[4]) && parts[5] === 'trainer' && parts[6] === modId;
+}
 async function bytes(file, maximum) {
   await plain(file);
   const handle = await fs.open(file, 'r');
@@ -233,7 +243,7 @@ function createNativePreparation({ root: inputRoot, runTool: injectedTool, spawn
     timingWrites = timingWrites.then(() => atomicJson(path.join(stateDirectory, 'start-timings.json'), value)).catch(() => {});
     return timingWrites;
   };
-  // modId: a trainer package the owner added under Trainers/<title>/<mod>/ (absent:
+  // modId: a trainer package from the owner's store or a managed datapack (absent:
   // the selected store's catalog trainer). The tool re-hashes it against mod.json.
   return async function prepare(titleId, variantId, { modId } = {}) {
     const clock = phaseClock();
@@ -263,6 +273,7 @@ function createNativePreparation({ root: inputRoot, runTool: injectedTool, spawn
     if (plan?.ok !== true) { const error = new Error('Canonical trainer could not be prepared.'); error.code = plan?.error?.code || 'TOOL_FAILED'; throw error; }
     if (plan.schemaVersion !== 1 || plan.titleId !== titleId || plan.variantId !== variantId || plan.loader !== 'trainerlib'
         || !['x64','x86'].includes(plan.binary?.architecture) || (plan.modId ?? undefined) !== modId) fail('TOOL_FAILED');
+    if (modId !== undefined && !addedTrainerPath(plan.binary.path, titleId, modId)) fail('TOOL_FAILED');
     // An added package may name no builds: any running build is tried, observed only.
     const anyBuild = modId !== undefined && plan.version?.supportedVersions === null;
     const hosting=plan.hosting;
@@ -404,5 +415,5 @@ function createNativePreparation({ root: inputRoot, runTool: injectedTool, spawn
 }
 // The same path, read and journal rules for the owner-local engine
 // (own-runtime.cjs), so both engines share one per-process fence.
-const nativeFiles = Object.freeze({ plain, inside, bytes, document, mkdir, atomicJson, digest });
+const nativeFiles = Object.freeze({ plain, inside, addedTrainerPath, bytes, document, mkdir, atomicJson, digest });
 module.exports = Object.freeze({ createNativePreparation, createCatalogTool, nativeFiles });

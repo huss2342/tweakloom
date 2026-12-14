@@ -1,5 +1,24 @@
 # Tweakloom project notes
 
+## 2026-12-14 — Downloads and Linux
+
+- The Linux x64 portable app starts without a library. Users add games and import their own files into `Trainers/`. Compatible Linux tools require confirmation before launch.
+- GitHub Pages looks up both platform assets on the latest stable GitHub Release. The release workflow prepares a draft with both archives and checksums.
+- The staged Linux archive opened after a clean extraction on Linux x64 with Chromium sandboxing enabled. All five Linux store tests passed, including the owned executable fixture.
+
+## 2026-12-13 — Optional datapacks
+
+- **Get trainers and maps** and **View › Manage downloads** open the URL-based setup. Preview defaults to installed Steam games and shows download and disk sizes before confirmation. Trainers and maps are selectable separately.
+- A separate HTTPS companion verifies signed catalogs and archives. The offline library reads managed content under `data/library/_datapacks/`. Sync previews installs, updates, reinstalls, and removals. Offline removal and refresh recovery use local receipts.
+- The Windows ZIP and signed feed have separate staging procedures. Hosted deployment is pending. [Hosting guide](docs/project/DATAPACK_HOSTING.md)
+
+## 2026-12-13 — First setup and trainer start fixes
+
+- First launch opens the local library folder on request, explains how to copy the library, and opens My Games after a successful build. An empty catalog still points to **View › Open library folder**.
+- Both DLL start orders show the same warning. New trainers cannot take the library's runtime ID. Existing trainers with that folder name keep their file paths, controls, and settings.
+- Run approvals live under `.workbench/mod-consents/` and bind the trainer folder and exact bytes. Copied trainers and embedded approvals require a fresh confirmation.
+- Setup, native window and trainer controls passed 10 targeted Electron/browser fixtures. 83 Python setup, trainer store, offline, and maintenance checks passed. A library DLL and Cheat Engine table ran together in a simulated session; live Phasmophobia remains unverified.
+
 ## 2026-12-13 — Source distribution
 
 - Tweakloom is a free, offline Windows app for trainers and maps. The source distribution consists of the app, its build tools and tests, documentation, and fictional examples.

@@ -13,6 +13,7 @@ const { CE_MESSAGES } = require('./ce-runtime.cjs');
 // Messages are fixed here; neither tool output nor native exceptions are text.
 const PREPARE_MESSAGES = Object.freeze(Object.fromEntries([
   [['GAME_NOT_RUNNING'], 'Start the selected game, then start the trainer.'],
+  [['DATAPACK_SYNC_ACTIVE'], 'Wait for downloads to finish before starting a trainer.'],
   [['GAME_VERSION_UNSUPPORTED', 'PROCESS_ARCHITECTURE_UNSUPPORTED', 'BINARY_ARCHITECTURE'],
     'This game version or architecture is unsupported. Select a compatible trainer.'],
   [['GAME_NOT_INSTALLED', 'INSTALL_AMBIGUOUS', 'STEAM_UNAVAILABLE', 'STEAM_METADATA_INVALID'],
@@ -34,10 +35,11 @@ const PREPARE_MESSAGES = Object.freeze(Object.fromEntries([
   [['MOD_NOT_ACKNOWLEDGED'], 'Confirm that you want to run this trainer first.'],
   [['MOD_CHANGED'], 'This trainer’s files changed since you added or confirmed it. Check it again on the game page.'],
   [['MOD_UNAVAILABLE', 'MOD_FORMAT'], 'This trainer package could not be read. Check it on the game page.'],
+  [['BINARY_QUARANTINED'], 'This trainer DLL is marked quarantined. Contact its publisher for a verified replacement.'],
   [['INVALID_PLAN', 'INVALID_ID', 'INDEX_UNAVAILABLE', 'INDEX_INVALID', 'INDEX_SCHEMA',
     'TITLE_NOT_FOUND', 'VARIANT_NOT_FOUND', 'TRAINER_UNAVAILABLE', 'SOURCE_UNAVAILABLE', 'SOURCE_INVALID',
     'SOURCE_ID_MISMATCH', 'SOURCE_INDEX_MISMATCH', 'LOADER_UNSUPPORTED', 'HASH_UNAVAILABLE', 'BINARY_MISSING',
-    'BINARY_QUARANTINED', 'BINARY_UNAVAILABLE', 'BINARY_HASH_MISMATCH', 'BINARY_INVALID_PE',
+    'BINARY_UNAVAILABLE', 'BINARY_HASH_MISMATCH', 'BINARY_INVALID_PE',
     'CONTROLS_UNAVAILABLE', 'CONTROLS_INVALID', 'GAME_METADATA_INVALID', 'TRAINER_BROKEN', 'TOOL_FAILED'],
     'Selected trainer metadata could not be prepared. Refresh the local library and select a supported trainer.'],
 ].flatMap(([codes, message]) => codes.map(code => [code, message]))));

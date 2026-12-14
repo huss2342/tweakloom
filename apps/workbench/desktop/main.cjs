@@ -22,7 +22,7 @@ const { readFullscreenState } = require('./fullscreen-state.cjs');
 const { createOverlayShortcut } = require('./controls-shortcut.cjs');
 const { createControlRepeat } = require('./control-repeat.cjs');
 const { createGameLauncher } = require('./game-launch.cjs');
-const { createNativePreparation, createCatalogTool } = require('./trainer-native-runtime.cjs');
+const { createNativePreparation, createCatalogTool, nativeFiles } = require('./trainer-native-runtime.cjs');
 const { createTrainerGroup } = require('./trainer-group.cjs');
 const { createOwnPreparation } = require('./own-runtime.cjs');
 const { installTrainerIpc } = require('./trainer-ipc.cjs');
@@ -31,6 +31,7 @@ const { createWindowChrome, createWindowStateStore, windowOptions, PIN_MENU_ID }
 const { installAppearance, createAppearanceStore } = require('./appearance.cjs');
 const { createArtAccent, createAccentCache, coversRootFrom } = require('./art-accent.cjs');
 const { installGameAliases, createAliasStore } = require('./game-aliases.cjs');
+const { createDatapackHandler } = require('./datapack-ipc.cjs');
 
 const REGENERATE = [
   'Choose View > Refresh local library to rebuild from local files.',
@@ -47,9 +48,13 @@ const SHELL_SCHEME = 'tweakloom-shell';
 const SHELL_ASSETS = Object.freeze({
   '/missing.html': 'text/html; charset=utf-8',
   '/missing.js': 'text/javascript; charset=utf-8',
+  '/datapacks.html': 'text/html; charset=utf-8',
+  '/datapacks.js': 'text/javascript; charset=utf-8',
+  '/datapacks.css': 'text/css; charset=utf-8',
   '/theme.css': 'text/css; charset=utf-8',
 });
 const MISSING_URL = `${SHELL_SCHEME}://startup/missing.html`;
+const DATAPACK_URL = `${SHELL_SCHEME}://startup/datapacks.html`;
 protocol.registerSchemesAsPrivileged([{ scheme: SHELL_SCHEME, privileges: { standard: true, secure: true } }]);
 
 function shellAsset(url) {
@@ -80,6 +85,8 @@ let workbenchRoot = null;
 let current = null;
 let library = null;
 let libraryRefreshInProgress = false;
+let datapacks = null;
+let waitingForDownloadsOnQuit = false;
 let controlsOverlay = null;
 let controlRepeat = null;
 let cleanupGlobalShortcut = () => {};
@@ -152,8 +159,20 @@ async function openCommunityLink(destination, title) {
   });
 }
 
+async function openLibraryFolder() {
+  if (!workbenchRoot) return false;
+  const directory = path.join(path.dirname(workbenchRoot), 'data', 'library');
+  if (process.platform === 'win32' && !/^[a-z]:\\$/i.test(path.parse(directory).root)) return false;
+  try {
+    await nativeFiles.mkdir(directory);
+    return (await shell.openPath(directory)) === '';
+  } catch {
+    return false;
+  }
+}
+
 async function refreshLocalLibrary(openMyGames = false) {
-  if (libraryRefreshInProgress) return 'busy';
+  if (libraryRefreshInProgress || datapacks?.applying()) return 'busy';
   libraryRefreshInProgress = true;
   const window = mainWindow;
   const revision = navigationRevision;
@@ -284,10 +303,19 @@ async function showView(viewId, { afterRefresh = false, isCurrent = () => true }
   if (file) return load({ file, fragment: target.fragment ?? '', map: false }, status, title);
   if (afterRefresh) throw new Error('Refreshed library view is unavailable');
   // A missing artifact is a normal first-run state, not a crash.
-  const navigation = { viewId, file: null, fragment: target.fragment ?? '', title, status };
+  const navigation = { viewId, file: null, shell: MISSING_URL, fragment: target.fragment ?? '', title, status };
   current = navigation;
   await window.loadURL(MISSING_URL);
   if (!window.isDestroyed() && current === navigation) setWindowTitle(window, title);
+}
+
+async function showDatapacks() {
+  const window = mainWindow;
+  if (!window || window.isDestroyed()) return;
+  const navigation = { file: null, shell: DATAPACK_URL, title: 'Manage downloads' };
+  current = navigation;
+  await window.loadURL(DATAPACK_URL);
+  if (current === navigation && !window.isDestroyed()) setWindowTitle(window, navigation.title);
 }
 
 async function navigateCatalog(url) {
@@ -392,6 +420,17 @@ function buildMenu() {
           label: 'Refresh local library',
           click: () => refreshLocalLibrary().then(reportLibraryRefresh),
         },
+        {
+          label: 'Open library folder',
+          click: async () => {
+            if (await openLibraryFolder() || !mainWindow || mainWindow.isDestroyed()) return;
+            await dialog.showMessageBox(mainWindow, {
+              type: 'warning', message: 'Could not open the library folder.',
+              detail: 'Check that Tweakloom is in a writable folder on this PC.',
+            });
+          },
+        },
+        { id: 'view-datapacks', label: 'Manage downloads…', click: () => requestNavigation(showDatapacks) },
         { type: 'separator' },
         {
           // Same state as the title bar pin button; window-chrome keeps both in sync.
@@ -502,7 +541,7 @@ async function start() {
   // App-wide theme: loaded before any page so the preloads paint it first.
   const appearance = installAppearance({ ipcMain, store: createAppearanceStore(profile),
     getMainWindow: () => mainWindow, getOverlayWindow: () => controlsOverlay?.getWindow?.() ?? null,
-    isAllowedPage: (url) => current?.file ? policy.isAllowedNavigation(current.file, url) : url === MISSING_URL,
+    isAllowedPage: (url) => current?.file ? policy.isAllowedNavigation(current.file, url) : url === current?.shell,
     // "Match game art": accent colors from the saved Steam art under the catalog's library.
     artAccent: createArtAccent({ nativeImage, cache: createAccentCache(profile),
       getCoversRoot: async () => coversRootFrom(path.dirname(workbenchRoot), await policy.readManifest(workbenchRoot)),
@@ -544,14 +583,20 @@ async function start() {
     store: createWindowStateStore(profile), enabled: process.platform === 'win32',
     // The page the main process itself loaded: a validated generated view (its
     // hash may change in place) or the first-run page when nothing is generated.
-    isAllowedPage: (url) => current?.file ? policy.isAllowedNavigation(current.file, url) : url === MISSING_URL,
+    isAllowedPage: (url) => current?.file ? policy.isAllowedNavigation(current.file, url) : url === current?.shell,
   });
   await windowChrome.restore();
   appearance.paintChrome();
+  const fromSetup = (event, args) => args.length === 0 && current?.file === null &&
+    mainWindow === window && !window.isDestroyed() &&
+    event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame &&
+    event.senderFrame?.url === MISSING_URL;
+  ipcMain.handle('tweakloom:startup:open-library-folder', (event, ...args) =>
+    fromSetup(event, args) ? openLibraryFolder() : false);
+  ipcMain.handle('tweakloom:startup:open-downloads', (event, ...args) =>
+    fromSetup(event, args) ? requestNavigation(showDatapacks) : false);
   ipcMain.handle('tweakloom:startup:refresh-library', async (event, ...args) => {
-    if (args.length || current?.file !== null || mainWindow !== window || window.isDestroyed() ||
-        event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
-        event.senderFrame?.url !== MISSING_URL) return 'failed';
+    if (!fromSetup(event, args)) return 'failed';
     const result = await refreshLocalLibrary(true);
     if (result === 'view-failed') await reportLibraryRefresh(result);
     // The setup page's success copy confirms generation and offers a manual route.
@@ -566,6 +611,22 @@ async function start() {
         steamRoots.some((entry) => typeof entry !== 'string' || !path.isAbsolute(entry)))
       throw new Error('Invalid isolated Steam test roots');
   }
+  datapacks = createDatapackHandler({
+    root: path.dirname(workbenchRoot),
+    discover: () => discoverInstalledGames({ steamRoots }),
+    canApply: () => !libraryRefreshInProgress && !trainerQuitting &&
+      !trainer?.state().mods?.some(mod => ['starting','ready','stopping','cleanup-required'].includes(mod.phase)),
+  });
+  const fromDownloads = event => current?.shell === DATAPACK_URL && mainWindow === window &&
+    !window.isDestroyed() && event.sender === window.webContents &&
+    event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === DATAPACK_URL;
+  ipcMain.handle('tweakloom:datapacks:request', async (event, ...args) => {
+    if (!fromDownloads(event) || args.length !== 1) return { ok: false, code: 'BAD_REQUEST' };
+    return datapacks.handle(args[0]);
+  });
+  ipcMain.handle('tweakloom:datapacks:close', (event, ...args) =>
+    fromDownloads(event) && !args.length && !datapacks.applying()
+      ? requestNavigation(() => showView(policy.DEFAULT_VIEW)) : false);
   library = installLibraryIpc({ ipcMain, root: workbenchRoot,
     getWindow: () => mainWindow, getCurrentFile: () => current?.file,
     discover: () => discoverInstalledGames({ steamRoots }) });
@@ -617,6 +678,7 @@ async function start() {
     discover: () => discoverInstalledGames({ steamRoots }), openExternal: url => shell.openExternal(url) });
   trainerIpc = installTrainerIpc({ startGame, ipcMain, root: workbenchRoot,
     getMainWindow: () => mainWindow, getCurrentFile: () => current?.file, controller: trainer,
+    canStart: () => !datapacks?.applying(),
     getOverlayWindow: () => controlsOverlay?.getWindow(),
     canOverlaySet: (id) => Boolean(controlsOverlay?.acceptsControl(id)) });
   const shortcutTestingDisabled = !app.isPackaged &&
@@ -779,6 +841,14 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 app.on('before-quit', (event) => {
+  if (datapacks?.busy()) {
+    event.preventDefault();
+    if (!waitingForDownloadsOnQuit) {
+      waitingForDownloadsOnQuit = true;
+      void datapacks.idle().then(() => app.quit());
+    }
+    return;
+  }
   controlRepeat?.dispose(); // No repeat may start while the trainer shuts down.
   if (trainerQuitting || !trainer) return;
   event.preventDefault();

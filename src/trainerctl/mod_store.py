@@ -1,12 +1,15 @@
-"""Trainers people add to a game: ``Trainers/<titleId>/<modId>/`` beside Tweakloom.exe.
+"""Trainer import, inspection and local run consent.
 
 People can add several trainers with "+ Add trainer" or copy them into the
 visible ``Trainers`` folder with Explorer. Detection reads files to determine
 the format. Added trainers stay third-party and unreviewed. The store records
 their hashes and requires explicit consent before they can run.
+Run approvals live in the local workspace, apart from the trainer files.
 
 ``Trainers/`` is Git-ignored and protected from library sync. Adds are staged
 under ``.workbench/mod-staging/`` and published with one rename.
+Managed datapack trainers share the game page and consent store. Their bytes
+stay in the companion's installed package objects.
 """
 from __future__ import annotations
 
@@ -27,13 +30,18 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from . import authoring
+from .datapacks import InstalledPack, managed_trainers
 from .files import atomic_write_utf8, ensure_plain_directory, reject_link, require_plain_path
+from .library_layout import LIBRARY_ROOT, MOD_CONSENT_DIR
 from .mirror_catalog import read_ct_labels, slugify
 from .mod_project import _control_key
 
 MODS_DIR = 'Trainers'
 STAGING_DIR = ('.workbench', 'mod-staging')
 MOD_FILE = 'mod.json'
+# New folder IDs leave this name to the library trainer. Legacy folders
+# keep their ID and use a separate lane in the desktop trainer group.
+LIBRARY_MOD_ID = 'store-trainer'
 SCHEMA = 'tweakloom-mod'
 VERSION = 1
 FORMATS = ('tweakloom-lua', 'trainerlib', 'cheat-engine-table', 'launch-only')
@@ -56,6 +64,8 @@ MAX_CONTROL_NAME = 120
 # A shared mod is one zip file: a manifest plus files/<path> for every file, with hashes.
 PACKAGE_SUFFIX = '.tweakloom-mod'
 PACKAGE_MANIFEST = 'tweakloom-mod.json'
+MANAGED_PACKAGE = 'trainers/trainer.tweakloom-mod'
+MANAGED_TRAINER = re.compile(r'dp-[0-9a-f]{40}')
 PACKAGE_SCHEMA = 'tweakloom-mod-package'
 PACKAGE_VERSION = 1
 MAX_PACKAGE_RATIO = 200
@@ -425,12 +435,7 @@ def _classify(inventory: _Inventory) -> dict:
     _fail('MOD_UNRECOGNISED')
 
 
-def _code_first(inventory: _Inventory) -> dict:
-    """A Lua file that declares itself (``tweakloom.mod { ... }``) with no controls.json.
-
-    The file is ``mod.lua`` or the only top-level ``.lua``. Its controls come from the
-    own host's describe pass; problems come back with their line numbers.
-    """
+def _code_first_source(inventory: _Inventory) -> tuple[_File, str]:
     from . import lua_describe
 
     top = [item for item in inventory.files if '/' not in item.relative and item.relative.lower().endswith('.lua')]
@@ -444,6 +449,17 @@ def _code_first(inventory: _Inventory) -> dict:
         _fail('MOD_LUA_NEEDS_PROJECT')
     if not lua_describe.is_code_first(source):
         _fail('MOD_LUA_NEEDS_PROJECT')
+    return chosen, source
+
+
+def _code_first(inventory: _Inventory, expected_hashes: dict[str, str] | None = None) -> dict:
+    """List declarations via the own host. Managed Lua must match approved bytes."""
+    from . import lua_describe
+
+    chosen, source = _code_first_source(inventory)
+    if (expected_hashes is not None
+            and hashlib.sha256(source.encode('utf-8')).hexdigest() != expected_hashes.get(chosen.relative)):
+        _fail('MOD_CHANGED')
     if _describe_runner is None:
         _fail('MOD_LUA_HOST_MISSING')
     try:
@@ -495,11 +511,14 @@ def _is_package(source: Path) -> bool:
         return False
 
 
-def _extract_package(source: Path) -> tuple[Path, dict]:
+def _extract_package(source: Path, *, destination: Path | None = None) -> tuple[Path, dict]:
     """Unpack a shared mod into a private temporary folder; refuse anything a zip can hide."""
     if _plain_file_info(source).st_size > MAX_BYTES:
         _fail('MOD_TOO_LARGE')
-    target = Path(tempfile.mkdtemp(prefix='tweakloom-mod-'))
+    target = Path(tempfile.mkdtemp(prefix='tweakloom-mod-')) if destination is None else destination
+    if destination is not None:
+        require_plain_path(destination.parent)
+        target.mkdir()
     try:
         with zipfile.ZipFile(source) as archive:
             entries = archive.infolist()
@@ -548,13 +567,15 @@ def _extract_package(source: Path) -> tuple[Path, dict]:
             if type(manifest.get('version')) is int and manifest['version'] > PACKAGE_VERSION:
                 _fail('MOD_NEWER')
             files = manifest.get('files')
-            if (manifest.get('version') != PACKAGE_VERSION
+            if (type(manifest.get('version')) is not int or manifest['version'] != PACKAGE_VERSION
                     or set(manifest) != {'schema', 'version', 'name', 'format', 'entry', 'files', 'origin',
                                          'derivedFrom', 'exported'}
                     or manifest['format'] not in FORMATS or manifest['origin'] != ORIGIN_THIRD_PARTY
                     or not _derived(manifest['derivedFrom']) or not isinstance(files, list)
                     or not isinstance(manifest['exported'], dict)
-                    or {row.get('path') for row in files if isinstance(row, dict)} != set(payload)
+                    or any(not isinstance(row, dict) or not isinstance(row.get('path'), str) for row in files)
+                    or {row['path'] for row in files} != set(payload)
+                    or not isinstance(manifest['entry'], str)
                     or len(files) != len(payload) or manifest['entry'] not in payload):
                 _fail('MOD_PACKAGE_INVALID')
             check_display_name(manifest['name'])
@@ -583,6 +604,65 @@ def _extract_package(source: Path) -> tuple[Path, dict]:
             EOFError, NotImplementedError, KeyError):
         shutil.rmtree(target, ignore_errors=True)
         _fail('MOD_PACKAGE_INVALID')
+
+
+def _managed_description(inventory: _Inventory, format_name: str, *,
+                         approved_hashes: dict[str, str] | None = None) -> dict:
+    """Read managed trainer metadata. Unapproved code-first Lua stays dormant."""
+    if format_name == 'launch-only':
+        _fail('MOD_PACKAGE_INVALID')
+    if (format_name == 'tweakloom-lua'
+            and not (inventory.find('manifest.toml') and inventory.find(authoring.OWNER_CONTROLS_NAME))):
+        if approved_hashes is not None:
+            return _code_first(inventory, approved_hashes)
+        chosen, _ = _code_first_source(inventory)
+        return {'format': format_name, 'entry': chosen.relative, 'controls': [], 'warnings': []}
+    # A mismatched packed format must not send arbitrary Lua through _classify.
+    if format_name == 'tweakloom-lua':
+        return _lua_project(inventory)
+    if format_name == 'trainerlib' and inventory.find('trainer.json'):
+        return _trainer_package(inventory)
+    if format_name == 'cheat-engine-table':
+        tables = [item for item in inventory.files if item.relative.lower().endswith('.ct') and _is_table(item)]
+        if len(tables) == 1:
+            return _cheat_table(tables[0])
+    _fail('MOD_PACKAGE_INVALID')
+
+
+def stage_managed_trainer(staged: Path, fingerprint: str, row: dict, files: dict[str, str]) -> dict[str, str]:
+    """Normalize an already verified archive inside the companion's staging tree.
+
+    The resulting runtime files stay with this object, alongside the signed
+    package. The owner's personal Trainers folder and run consent stay separate.
+    """
+    if row['kind'] != 'trainer' or not SHA256.fullmatch(fingerprint):
+        _fail('MOD_PACKAGE_INVALID')
+    source = staged / MANAGED_PACKAGE
+    require_plain_path(source)
+    if _hash(_File(MANAGED_PACKAGE, source, _plain_file_info(source).st_size)) != files.get(MANAGED_PACKAGE):
+        _fail('MOD_CHANGED')
+    mod_id = 'dp-' + hashlib.sha256(f"{fingerprint}/{row['id']}".encode('ascii')).hexdigest()[:40]
+    title = 'dp-' + hashlib.sha256(f"{fingerprint}/{row['game_id']}".encode('ascii')).hexdigest()[:40]
+    folder = staged / 'trainer' / mod_id
+    folder.parent.mkdir()
+    _, manifest = _extract_package(source, destination=folder)
+    inventory = _inventory(folder)
+    if any(item.relative.lower() == MOD_FILE for item in inventory.files):
+        _fail('MOD_PACKAGE_INVALID')
+    description = _managed_description(inventory, manifest['format'])
+    if description['entry'] != manifest['entry']:
+        _fail('MOD_PACKAGE_INVALID')
+    document = _document(title, mod_id, manifest['name'], manifest, 'datapack')
+    exported = manifest['exported'].get('utc')
+    document['added']['utc'] = (exported if isinstance(exported, str) and _UTC.fullmatch(exported)
+                               else '1970-01-01T00:00:00Z')
+    document['derivedFrom'] = manifest['derivedFrom']
+    raw = (json.dumps(document, ensure_ascii=True, indent=2) + '\n').encode('ascii')
+    with (folder / MOD_FILE).open('xb') as output:
+        output.write(raw)
+    prefix = f'trainer/{mod_id}/'
+    return {**files, prefix + MOD_FILE: hashlib.sha256(raw).hexdigest(),
+            **{prefix + item['path']: item['sha256'] for item in manifest['files']}}
 
 
 def release(preview: dict | None) -> None:
@@ -789,7 +869,8 @@ def _unique_id(directory: Path, name: str, taken: set[str] = frozenset()) -> str
     existing = {child.name.lower() for child in directory.iterdir()} if directory.is_dir() else set()
     for number in range(1, 1000):
         candidate = base if number == 1 else f'{base}-{number}'
-        if candidate not in existing and candidate not in taken:
+        if (candidate != LIBRARY_MOD_ID and not MANAGED_TRAINER.fullmatch(candidate)
+                and candidate not in existing and candidate not in taken):
             return candidate
     _fail('MOD_LIMIT')
 
@@ -932,6 +1013,8 @@ def setup(root: Path, title: str, entry: str) -> dict:
         if moved['sha256'] != preview['sha256']:
             _fail('MOD_CHANGED')
         mod_id = entry if (not preview['single'] and len(entry) <= MAX_MOD_ID
+                           and entry != LIBRARY_MOD_ID
+                           and not MANAGED_TRAINER.fullmatch(entry)
                            and authoring.CONTROL_ID.fullmatch(entry)
                            and not authoring.RESERVED_FOLDER.fullmatch(entry)) else _unique_id(directory, name)
         document = _document(title, mod_id, name, moved, entry)
@@ -957,17 +1040,20 @@ _UTC = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z')
 
 
 def _acknowledgement(value) -> bool:
-    """``runAcknowledged``: null until the person accepts the run warning for these exact bytes."""
+    """Validate the legacy manifest field, which no longer records trusted consent."""
     return value is None or (isinstance(value, dict) and set(value) == {'sha256', 'utc'}
                              and isinstance(value['sha256'], str) and SHA256.fullmatch(value['sha256']) is not None
                              and isinstance(value['utc'], str) and _UTC.fullmatch(value['utc']) is not None)
 
 
-def _load_document(folder: Path) -> dict:
+def _load_document(folder: Path, *, expected_sha256: str | None = None) -> dict:
     path = folder / MOD_FILE
     item = _File(MOD_FILE, path, _plain_file_info(path).st_size)
+    raw = _read(item, MAX_MOD_JSON, 'MOD_JSON_INVALID')
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        _fail('MOD_CHANGED')
     try:
-        document = json.loads(_read(item, MAX_MOD_JSON, 'MOD_JSON_INVALID').decode('utf-8'))
+        document = json.loads(raw.decode('utf-8'))
     except (UnicodeDecodeError, ValueError):
         _fail('MOD_JSON_INVALID')
     if not isinstance(document, dict) or document.get('schema') != SCHEMA:
@@ -1000,42 +1086,109 @@ def _load_document(folder: Path) -> dict:
     return document
 
 
+def _consent_path(root: Path, title: str, mod_id: str) -> Path:
+    return Path(root) / MOD_CONSENT_DIR / title / f'{mod_id}.json'
+
+
+def _consent_record(folder: Path, sha256: str) -> dict:
+    require_plain_path(folder)
+    identity = folder.stat()
+    # File identity survives renames within the store, but a copied folder or
+    # another trainer added under the same ID must earn its own approval.
+    return {'sha256': sha256, 'folder': [identity.st_dev, identity.st_ino,
+                                        getattr(identity, 'st_birthtime_ns', None)]}
+
+
+def _has_consent(root: Path, title: str, folder: Path, sha256: str) -> bool:
+    path = _consent_path(root, title, folder.name)
+    try:
+        require_plain_path(path)
+        item = _File(path.name, path, _plain_file_info(path).st_size)
+        receipt = json.loads(_read(item, 1024, 'MOD_JSON_INVALID'))
+        return receipt == _consent_record(folder, sha256)
+    except (OSError, ValueError, ModStoreError):
+        return False
+
+
 def mod_summary(root: Path, title: str, mod_id: str) -> dict:
     """One added mod as the game page shows it: describe its files again, never trust stored controls."""
-    folder = _mods_root(root, title) / check_mod_id(mod_id)
-    return _mod_summary(title, folder)
+    folder, document, pack = _recorded_folder(root, title, mod_id)
+    return _mod_summary(root, title, folder, document=document, managed=pack is not None)
 
 
-def _mod_summary(title: str, folder: Path) -> dict:
+def _managed_record(root: Path, pack: InstalledPack) -> tuple[Path, dict]:
+    library = Path(root) / LIBRARY_ROOT
+    prefix = f'trainer/{pack.trainer_id}/'
+    folder = pack.object_path(library) / 'trainer' / pack.trainer_id
+    try:
+        files = pack.inventory_files(library)
+        require_plain_path(folder)
+        document = _load_document(folder, expected_sha256=files[prefix + MOD_FILE])
+    except (KeyError, OSError, ValueError):
+        _fail('MOD_CHANGED')
+    expected = {prefix + row['path']: row['sha256'] for row in document['files']}
+    if (document['titleId'] != pack.title_key or document['runAcknowledged'] is not None
+            or expected != {path: sha for path, sha in files.items()
+                            if path.startswith(prefix) and path != prefix + MOD_FILE}):
+        _fail('MOD_CHANGED')
+    return folder, document
+
+
+def _managed_current(folder: Path, document: dict, *, describe: bool = False) -> dict:
+    def file_identity(row):
+        return row['path'], row['sha256'], row['bytes']
+
+    inventory = _inventory(folder, skip_mod_file=True)
+    files = [{'path': item.relative, 'sha256': _hash(item), 'bytes': item.size} for item in inventory.files]
+    if sorted(map(file_identity, files)) != sorted(map(file_identity, document['files'])):
+        _fail('MOD_CHANGED')
+    approved = {row['path']: row['sha256'] for row in files} if describe else None
+    description = _managed_description(inventory, document['format'], approved_hashes=approved)
+    if document['entry'] != description['entry']:
+        _fail('MOD_CHANGED')
+    if len(description['controls']) > MAX_CONTROLS:
+        _fail('MOD_CONTROLS_INVALID')
+    return {**description, 'files': files, 'sha256': combined_hash(files), '_inventory': inventory}
+
+
+def _mod_summary(root: Path, title: str, folder: Path, *, document: dict | None = None,
+                 managed: bool = False) -> dict:
     mod_id = folder.name
     if not (folder / MOD_FILE).is_file():
         _fail('MOD_UNKNOWN')
-    document = _load_document(folder)
+    if document is None:
+        document = _load_document(folder)
     status = 'ok'
     warnings: list[str] = []
     controls: list[dict] = []
     hosting = None
     problems: list[dict] = []
+    consent = _has_consent(root, title, folder, combined_hash(document['files']))
     try:
-        current = detect(folder, hashes=False, skip_mod_file=True)
+        current = (_managed_current(folder, document, describe=consent) if managed
+                   else detect(folder, hashes=False, skip_mod_file=True))
         recorded = {row['path']: row['bytes'] for row in document['files']}
         present = {item.relative: item.size for item in current['_inventory'].files}
-        if current['format'] != document['format'] or present != recorded:
+        if current['format'] != document['format'] or current['entry'] != document['entry'] or present != recorded:
             status = 'changed'
         controls = _public_controls(title, mod_id, current['controls'])
         warnings = list(current['warnings'])
         hosting = current.get('hosting')
     except ModStoreError as error:
-        status = 'problems' if error.code == 'MOD_LUA_PROBLEMS' else 'damaged'
+        if managed and error.code == 'MOD_CHANGED':
+            status = 'changed'
+        else:
+            status = 'problems' if error.code == 'MOD_LUA_PROBLEMS' else 'damaged'
         problems = error.problems
     return {'id': mod_id, 'name': document['name'], 'format': document['format'], 'origin': document['origin'],
             'status': status, 'added_utc': document['added'].get('utc') if isinstance(document['added'].get('utc'), str)
             else None, 'file_count': len(document['files']),
             'bytes': sum(row['bytes'] for row in document['files']), 'controls': controls, 'warnings': warnings,
-            'hosting': hosting, 'acknowledged': document['runAcknowledged'] is not None,
+            'hosting': hosting,
+            'acknowledged': status == 'ok' and consent,
             'derived_from': {'modId': document['derivedFrom']['modId'], 'name': document['derivedFrom']['name']}
             if document['derivedFrom'] else None, 'copied_here': document['added'].get('copy') is True,
-            'problems': problems}
+            'problems': problems, **({'managed': True} if managed else {})}
 
 
 def list_mods(root: Path, title: str) -> dict:
@@ -1046,9 +1199,7 @@ def list_mods(root: Path, title: str) -> dict:
     result = {'mods': mods, 'found': found}
     if migration_issues:
         result['migrationIssues'] = migration_issues
-    if not directory.is_dir():
-        return result
-    children = sorted(directory.iterdir(), key=lambda item: item.name.lower())
+    children = sorted(directory.iterdir(), key=lambda item: item.name.lower()) if directory.is_dir() else ()
     for child in children:
         if child.name.startswith('.'):
             continue
@@ -1058,7 +1209,7 @@ def list_mods(root: Path, title: str) -> dict:
             if child.is_dir() and (child / MOD_FILE).exists():
                 if len(mods) < MAX_MODS_PER_GAME:
                     check_mod_id(child.name)
-                    mods.append(_mod_summary(title, child))
+                    mods.append(_mod_summary(root, title, child))
                 continue
         except ModStoreError as error:
             entry['code'] = 'MOD_JSON_INVALID' if error.code == 'MOD_UNKNOWN' else error.code
@@ -1077,6 +1228,18 @@ def list_mods(root: Path, title: str) -> dict:
             entry['code'] = 'MOD_FILE_NAME_INVALID'
         if len(found) < MAX_FOUND:
             found.append(entry)
+    personal_ids = {mod['id'] for mod in mods}
+    for pack in managed_trainers(root, title):
+        if len(mods) >= MAX_MODS_PER_GAME:
+            break
+        if pack.trainer_id in personal_ids:
+            continue
+        try:
+            folder, document = _managed_record(root, pack)
+            mods.append(_mod_summary(root, title, folder, document=document, managed=True))
+        except ModStoreError:
+            # Sync verifies and repairs damaged object receipts. Their unverified labels stay hidden.
+            continue
     return result
 
 
@@ -1094,31 +1257,38 @@ def rename(root: Path, title: str, mod_id: str, name: str) -> dict:
     return mod_summary(root, title, mod_id)
 
 
-def _recorded_folder(root: Path, title: str, mod_id: str) -> tuple[Path, dict]:
+def _recorded_folder(root: Path, title: str, mod_id: str) -> tuple[Path, dict, InstalledPack | None]:
     folder = _mods_root(root, title) / check_mod_id(mod_id)
-    if not (folder / MOD_FILE).is_file():
-        _fail('MOD_UNKNOWN')
-    return folder, _load_document(folder)
+    if (folder / MOD_FILE).is_file():
+        return folder, _load_document(folder), None
+    if MANAGED_TRAINER.fullmatch(mod_id):
+        for pack in managed_trainers(root, title):
+            if pack.trainer_id == mod_id:
+                folder, document = _managed_record(root, pack)
+                return folder, document, pack
+    _fail('MOD_UNKNOWN')
 
 
 def acknowledge(root: Path, title: str, mod_id: str, expected_sha256: str) -> dict:
     """Record that the person accepted the run warning for exactly these bytes.
 
     ``expected_sha256`` is the combined hash the warning showed. If the files
-    differ now, nothing is recorded (``MOD_CHANGED``). The files list is
-    rewritten to what was accepted, so an edited mod is reviewed again, never
-    silently run. A different format needs the mod to be added again.
+    differ now, nothing is recorded (``MOD_CHANGED``). For personal trainers
+    the files list is rewritten to what was accepted. Managed trainers must
+    match their installed receipt before the local approval is written.
     """
     if not isinstance(expected_sha256, str) or not SHA256.fullmatch(expected_sha256):
         _fail('MOD_CHANGED')
-    folder, document = _recorded_folder(root, title, mod_id)
-    current = detect(folder, skip_mod_file=True)
+    folder, document, pack = _recorded_folder(root, title, mod_id)
+    current = _managed_current(folder, document) if pack else detect(folder, skip_mod_file=True)
     if current['sha256'] != expected_sha256 or current['format'] != document['format']:
         _fail('MOD_CHANGED')
-    document.update(files=current['files'], entry=current['entry'],
-                    runAcknowledged={'sha256': current['sha256'], 'utc': _now()})
     try:
-        atomic_write_utf8(folder / MOD_FILE, json.dumps(document, indent=2) + '\n')
+        receipt = _consent_record(folder, current['sha256'])
+        if pack is None:
+            document.update(files=current['files'], entry=current['entry'], runAcknowledged=None)
+            atomic_write_utf8(folder / MOD_FILE, json.dumps(document, indent=2) + '\n')
+        atomic_write_utf8(_consent_path(root, title, mod_id), json.dumps(receipt) + '\n')
     except (OSError, ValueError):
         _fail('MOD_WRITE_FAILED')
     return mod_summary(root, title, mod_id)
@@ -1130,14 +1300,14 @@ def review(root: Path, title: str, mod_id: str) -> dict:
     The returned ``sha256`` is what ``acknowledge`` must be given. A mod whose
     format changed must be added again (``MOD_CHANGED``).
     """
-    folder, document = _recorded_folder(root, title, mod_id)
-    current = detect(folder, skip_mod_file=True)
+    folder, document, pack = _recorded_folder(root, title, mod_id)
+    current = _managed_current(folder, document) if pack else detect(folder, skip_mod_file=True)
     if current['format'] != document['format']:
         _fail('MOD_CHANGED')
     recorded = {row['path']: (row['sha256'], row['bytes']) for row in document['files']}
     present = {row['path']: (row['sha256'], row['bytes']) for row in current['files']}
     changed = present != recorded or current['entry'] != document['entry']
-    acknowledged = not changed and (document['runAcknowledged'] or {}).get('sha256') == current['sha256']
+    acknowledged = not changed and _has_consent(root, title, folder, current['sha256'])
     return {'id': mod_id, 'name': document['name'], 'format': document['format'], 'sha256': current['sha256'],
             'changed': changed, 'acknowledged': acknowledged, 'warnings': list(current['warnings']),
             'hosting': current.get('hosting')}
@@ -1151,18 +1321,30 @@ def runnable(root: Path, title: str, mod_id: str, *, require_acknowledged: bool 
     run warning was accepted for this exact combined hash. Engines must check
     the bytes they read against ``files`` again (they may change after this call).
     """
-    folder, document = _recorded_folder(root, title, mod_id)
-    current = detect(folder, skip_mod_file=True)
+    folder, document, pack = _recorded_folder(root, title, mod_id)
+    current = _managed_current(folder, document) if pack else detect(folder, skip_mod_file=True)
     recorded = {row['path']: (row['sha256'], row['bytes']) for row in document['files']}
     present = {row['path']: (row['sha256'], row['bytes']) for row in current['files']}
     if present != recorded or current['format'] != document['format'] or current['entry'] != document['entry']:
         _fail('MOD_CHANGED')
-    acknowledged = (document['runAcknowledged'] or {}).get('sha256') == current['sha256']
-    if require_acknowledged and not acknowledged:
+    acknowledged = _has_consent(root, title, folder, current['sha256'])
+    if (require_acknowledged or pack is not None) and not acknowledged:
         _fail('MOD_NOT_ACKNOWLEDGED')
     return {'id': mod_id, 'title_id': title, 'name': document['name'], 'format': document['format'],
             'origin': document['origin'], 'entry': document['entry'], 'folder': folder, 'sha256': current['sha256'],
-            'files': current['files'], 'acknowledged': acknowledged}
+            'files': current['files'], 'acknowledged': acknowledged,
+            **({'steam_app_ids': tuple(pack.steam_app_ids)} if pack else {})}
+
+
+def restrict_trainer_correlations(info: dict, correlations: list[str]) -> list[str]:
+    """Constrain a managed trainer to the Steam IDs in its package receipt."""
+    if 'steam_app_ids' not in info:
+        return correlations
+    allowed = {f'steam:{app_id}' for app_id in info['steam_app_ids']}
+    matching = [value for value in correlations if value in allowed]
+    if not matching:
+        _fail('MOD_VARIANT')
+    return matching
 
 
 def export_mod(root: Path, title: str, mod_id: str, out: Path) -> dict:
@@ -1187,7 +1369,9 @@ def export_mod(root: Path, title: str, mod_id: str, out: Path) -> dict:
         _fail('MOD_PATH_UNSAFE')
     except OSError:
         _fail('MOD_PATH_INVALID')
-    folder, document = _recorded_folder(root, title, mod_id)
+    folder, document, pack = _recorded_folder(root, title, mod_id)
+    if pack:
+        _fail('MOD_COPY_UNSUPPORTED')
     current = detect(folder, skip_mod_file=True)
     if current['format'] != document['format']:
         _fail('MOD_CHANGED')
@@ -1218,9 +1402,11 @@ def copy_mod(root: Path, title: str, mod_id: str) -> dict:
     """Make my copy: an editable copy of a readable mod (Lua project or Cheat Engine table).
 
     The copy says which mod it came from and stays third-party: its code is someone
-    else's until it is rewritten. The run consent carries over only for identical bytes.
+    else's until it is rewritten. Each copy needs its own run approval.
     """
-    folder, document = _recorded_folder(root, title, mod_id)
+    folder, document, pack = _recorded_folder(root, title, mod_id)
+    if pack:
+        _fail('MOD_COPY_UNSUPPORTED')
     if document['format'] not in COPYABLE:
         _fail('MOD_COPY_UNSUPPORTED')
     directory = _mods_root(root, title)
@@ -1238,9 +1424,6 @@ def copy_mod(root: Path, title: str, mod_id: str) -> dict:
         copy = _document(title, copy_id, name, current, folder.name)
         copy['added']['copy'] = True  # Made on this PC (an imported copy is someone else's).
         copy['derivedFrom'] = {'titleId': title, 'modId': mod_id, 'name': document['name'], 'sha256': current['sha256']}
-        accepted = document['runAcknowledged']
-        if accepted and accepted.get('sha256') == current['sha256']:
-            copy['runAcknowledged'] = accepted
         (stage / MOD_FILE).write_text(json.dumps(copy, indent=2) + '\n', encoding='utf-8')
         _publish(stage, directory / copy_id)
     except ModStoreError:

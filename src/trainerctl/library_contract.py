@@ -31,13 +31,15 @@ import json
 import re
 from functools import lru_cache
 
-from .library_layout import (COVER_INDEX, COVER_LEASE, COVER_LEASE_MAX_BYTES, COVERS_DIR, GAME_RECORD,
-                             HARVEST_LOCK, LIBRARY_ROOT, RAW_CATALOG_PATH, REFRESH_RECEIPT, SYNC_GUARD,
-                             SYNC_GUARD_MAX_BYTES, SYNC_LEASE_ENV, TITLE_IDENTITY_REGISTRY, TRAINER_RECORD,
-                             TRAINERLIB_RUNTIME)
+from .library_layout import (COVER_INDEX, COVER_LEASE, COVER_LEASE_MAX_BYTES, COVERS_DIR, DATAPACK_DIR, DATAPACK_STATE, GAME_RECORD,
+                             HARVEST_LOCK, LIBRARY_ROOT, MOD_CONSENT_DIR, RAW_CATALOG_PATH, REFRESH_RECEIPT,
+                             SYNC_GUARD, SYNC_GUARD_MAX_BYTES, SYNC_LEASE_ENV, TITLE_IDENTITY_REGISTRY,
+                             TRAINER_RECORD, TRAINERLIB_RUNTIME)
 
 CONTRACT_NAME = 'tweakloom-library-sync'
-VERSION = '1.4'  # 1.4: added trainers live in Trainers/ and the Labs store is retired
+VERSION = '1.6'  # 1.6: optional companion-owned datapacks
+# 1.5: run approvals are stored outside the trainer files
+# 1.4: added trainers live in Trainers/ and the Labs store is retired
 # 1.3: scrub stage writes _meta/scrub-ledger.json and its report
 # 1.2: .workbench/cheat-engine.json is protected
 # 1.1: leases state max_bytes (the cover lease marker may hold up to 4096)
@@ -110,6 +112,7 @@ SYNC_DIRECTORIES = ('games', 'maps', 'titles', '_meta')
 PROTECTED = (
     (f'{LIBRARY_ROOT}/_runtime/**', 'trainerlib runtime, imported by tools/import_trainer_runtime.py'),
     (f'{LIBRARY_ROOT}/_meta/os-blocked-artifacts.json', 'owner policy: artifacts Windows blocked (Sync reads it only)'),
+    (f'{LIBRARY_ROOT}/{DATAPACK_DIR}/**', 'optional datapack companion; legacy Sync must leave it alone'),
     ('Trainers/**', 'trainers people add with + Add trainer'),
     ('.workbench/**', 'app state: settings, favorites, layouts, aliases, sessions, staging, generated catalog'),
     ('app/**', 'the prepared app runtime'),
@@ -133,6 +136,7 @@ USER_STORES = (
     ('.workbench/desktop-profile/art-accent.json', 'cached art accent colors (art-accent.cjs)'),
     ('.workbench/desktop-profile/game-aliases.json', 'alternative game names, plus game-aliases.damaged-*.json copies'),
     ('.workbench/desktop-profile/**', 'the Electron profile (cookies off, local storage)'),
+    ('.workbench/linux-profile/**', 'portable Linux app profile'),
     ('.workbench/native-sessions/current.json', 'trainer session restore journal'),
     ('.workbench/native-sessions/start-timings.json', 'trainer start timings'),
     ('.workbench/cheat-engine.json', "where the owner's Cheat Engine is (mods-ipc.cjs)"),
@@ -143,13 +147,20 @@ USER_STORES = (
     ('.workbench/mirror-catalog/**', 'generated catalog and pages (written only by Refresh Library)'),
     ('.workbench/authoring-staging/**', 'in-app authoring staging'),
     ('.workbench/mod-staging/**', '+ Add trainer staging'),
-    ('Trainers/**', 'trainers people add with + Add trainer'),
+    (MOD_CONSENT_DIR + '/**', 'local trainer run approvals bound to exact bytes'),
+    (f'{LIBRARY_ROOT}/{DATAPACK_STATE}', 'installed datapack sources and selected packages'),
+    ('Trainers/*/game.json', 'user-created Linux game names and IDs'),
+    ('Trainers/**', 'user-added trainers and the Linux game and mod workspace'),
 )
 
 # What Tweakloom reads from the library (library-relative) and who produces it:
 # 'harvest' or 'covers' (Sync writers), 'app' (Tweakloom tools) or 'owner'.
 APP_READS = (
     (RAW_CATALOG_PATH, 'harvest', 'catalog index (mirror_catalog)'),
+    (DATAPACK_STATE, 'datapack', 'installed datapack package paths and game IDs'),
+    (DATAPACK_DIR + '/objects/{sha256}/.receipt.json', 'datapack', 'installed datapack file hashes'),
+    (DATAPACK_DIR + '/objects/{sha256}/map/**', 'datapack', 'verified datapack map files'),
+    (DATAPACK_DIR + '/objects/{sha256}/trainer/**', 'datapack', 'verified trainer files used with explicit run approval'),
     ('_meta/scrub-ledger.json', 'harvest', 'scrub ledger: upstream<->scrubbed hashes, per authorisation'),
     ('_meta/maps_index.json', 'harvest', 'map list (mirror_catalog)'),
     ('_meta/images_index.json', 'harvest', 'artwork index (mirror_catalog)'),
@@ -176,7 +187,7 @@ APP_READS = (
     ('titles/{id}/title.json', 'legacy', 'titles no longer in the catalog (optional)'),
     ('_meta/genres.json', 'legacy', 'genre names (optional)'),
 )
-PRODUCERS = ('harvest', 'covers', 'app', 'owner', 'legacy')
+PRODUCERS = ('harvest', 'covers', 'app', 'owner', 'legacy', 'datapack')
 
 LEASES = {
     'library_sync': {
@@ -230,6 +241,13 @@ def contract() -> dict:
             'deletes': f'Sync deletes only its own temporary files and its own {HARVEST_LOCK}',
         },
         'protected': [{'pattern': pattern, 'owner': owner} for pattern, owner in PROTECTED],
+        'datapacks': {
+            'root': f'{LIBRARY_ROOT}/{DATAPACK_DIR}',
+            'writer': 'optional datapack companion',
+            'writes': [f'{DATAPACK_DIR}/**', SYNC_GUARD],
+            'lock': f'{LIBRARY_ROOT}/{SYNC_GUARD}',
+            'deletes': 'Only receipt-owned unmodified package files after confirmed removal or replacement.',
+        },
         'user_stores': [{'pattern': pattern, 'what': what} for pattern, what in USER_STORES],
         'app_reads': [{'pattern': pattern, 'producer': producer, 'what': what} for pattern, producer, what in APP_READS],
         'leases': LEASES,

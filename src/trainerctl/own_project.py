@@ -97,8 +97,9 @@ def added_project(folder: Path, title_id: str, mod_id: str, name: str, files: li
     if not path.exists():
         # A single code-first file (``mod.lua``, or the only top-level Lua file the
         # mod recorded): its own declarations name the game.
-        scripts = [row for row in recorded if row.endswith('.lua') and '/' not in row]
-        entry = CODE_FIRST_ENTRY if CODE_FIRST_ENTRY in recorded else scripts[0] if len(scripts) == 1 else None
+        scripts = [row for row in recorded if row.lower().endswith('.lua') and '/' not in row]
+        entry = next((row for row in scripts if row.lower() == CODE_FIRST_ENTRY),
+                     scripts[0] if len(scripts) == 1 else None)
         if entry is not None:
             return _project(folder, None, key, game_id=None, draft=False, category=name, verify=verify,
                             describe=describe, code_entry=entry)

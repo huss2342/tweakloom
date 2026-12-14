@@ -12,6 +12,9 @@ const { createNativeController, ControllerError } = require('./trainer-controlle
 const MOD_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // The selected store's third-party trainer.
 const LIBRARY = Object.freeze({ trainerlib: 'store-trainer' });
+// Old added folders may already use the library ID. Give those sessions a
+// distinct lane, while keeping their folder IDs and saved control IDs intact.
+const LEGACY_ADDED_LANE = 'added:store-trainer';
 // An added mod runs on the engine of its format; Cheat Engine tables only as added mods.
 const ENGINES = Object.freeze(['trainerlib', 'own', 'ce']);
 const ACTIVE = Object.freeze(['starting', 'ready', 'stopping', 'cleanup-required']);
@@ -41,6 +44,11 @@ function shaped(input, required, optional) {
   return packet(input, [...required, ...present]);
 }
 const modId = value => typeof value === 'string' && value.length <= 48 && MOD_ID.test(value);
+const isLaneId = value => modId(value) || value === LEGACY_ADDED_LANE;
+const addedLane = id => id === LIBRARY.trainerlib ? LEGACY_ADDED_LANE : id;
+// The Lua host reports the added folder ID of a conflicting trainer.
+const laneHolder = holder => holder?.modId === LIBRARY.trainerlib
+  ? { ...holder, modId: LEGACY_ADDED_LANE } : holder;
 const failure = (code, snapshot, detail) => {
   const error = new ControllerError(code, snapshot, detail);
   if (GROUP_MESSAGES[code]) error.message = GROUP_MESSAGES[code];
@@ -120,13 +128,12 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
     };
   }
 
-  const library = id => id === LIBRARY.trainerlib;
-  function lane(id) {
+  function lane(id, addedId) {
     if (!lanes.has(id)) {
-      const engines = library(id) ? { prepare } : {
-        prepare: (titleId, variantId) => prepareAdded(titleId, variantId, id, 'trainerlib'),
-        prepareOwn: (titleId, variantId) => prepareAdded(titleId, variantId, id, 'own'),
-        prepareCe: (titleId, variantId) => prepareAdded(titleId, variantId, id, 'ce') };
+      const engines = addedId === undefined ? { prepare } : {
+        prepare: (titleId, variantId) => prepareAdded(titleId, variantId, addedId, 'trainerlib'),
+        prepareOwn: (titleId, variantId) => prepareAdded(titleId, variantId, addedId, 'own'),
+        prepareCe: (titleId, variantId) => prepareAdded(titleId, variantId, addedId, 'ce') };
       const controller = createNativeController({
         prepare: wrap(id, engines.prepare), ...(engines.prepareOwn ? { prepareOwn: wrap(id, engines.prepareOwn) } : {}),
         ...(engines.prepareCe ? { prepareCe: wrap(id, engines.prepareCe) } : {}),
@@ -166,7 +173,8 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
       step: phase === 'starting' ? starting?.snapshot.step ?? null : null,
       titleId: game?.titleId ?? null, variantId: game?.variantId ?? null,
       ready: active.some(row => row.snapshot.ready === true),
-      controls: shown.flatMap(row => row.snapshot.controls.map(control => ({ ...control, modId: row.id }))),
+      controls: shown.flatMap(row => row.snapshot.controls.map(control => ({ ...control, modId: row.id,
+        ...(control.coveredBy ? { coveredBy: laneHolder(control.coveredBy) } : {}) }))),
       error: last?.snapshot.error ?? null,
       cleanup: { required: phase === 'cleanup-required', restoration: 'unverified',
         engineStopped: all('engineStopped'), pluginUnloaded: all('pluginUnloaded'),
@@ -183,7 +191,8 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
   async function laneCall(operation) {
     try { await operation(); }
     catch (cause) {
-      if (cause instanceof ControllerError) throw failure(cause.code, state(), cause.detail);
+      if (cause instanceof ControllerError)
+        throw failure(cause.code, state(), cause.code === 'IN_USE' ? laneHolder(cause.detail) : cause.detail);
       throw cause;
     }
     return state();
@@ -197,10 +206,13 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
       throw failure('INVALID_REQUEST', state());
     if (shuttingDown) throw failure('CLOSED', state());
     const engine = request.engine ?? 'trainerlib';
-    const id = request.modId ?? LIBRARY[engine];
-    // A library mod always runs on its own engine; an added mod names its engine
-    // (a Cheat Engine table is only ever an added mod).
-    if (!modId(id) || (library(id) ? LIBRARY[engine] !== id : !prepareAdded || request.engine === undefined))
+    // An explicit engine and folder ID select an added trainer. With no
+    // folder ID (or the older library request without an engine), use the
+    // library trainer for the selected store.
+    const addedId = request.engine === undefined ? undefined : request.modId;
+    const id = addedId === undefined ? LIBRARY[engine] : addedLane(addedId);
+    if (id === undefined || (addedId === undefined
+      ? request.modId !== undefined && request.modId !== id : !prepareAdded))
       throw failure('INVALID_REQUEST', state());
     for (const [other, entry] of lanes) {
       const snapshot = entry.controller.state();
@@ -208,7 +220,7 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
           && (snapshot.titleId !== request.titleId || snapshot.variantId !== request.variantId))
         throw failure('OTHER_GAME_RUNNING', state());
     }
-    const entry = lane(id);
+    const entry = lane(id, addedId);
     if (!ACTIVE.includes(entry.controller.state().phase)) entry.engine = engine;
     return laneCall(() => entry.controller.start({ titleId: request.titleId, variantId: request.variantId, engine }));
   }
@@ -235,7 +247,7 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
       return state();
     }
     const request = packet(input, ['modId']);
-    if (!request || !modId(request.modId)) throw failure('INVALID_REQUEST', state());
+    if (!request || !isLaneId(request.modId)) throw failure('INVALID_REQUEST', state());
     const entry = lanes.get(request.modId);
     return entry ? laneCall(() => entry.controller.stop()) : state();
   }
@@ -266,4 +278,4 @@ function createTrainerGroup({ prepare, prepareAdded, createServer, createSession
   return Object.freeze({ state, start, setValue, stop, stopGeneration, shutdown });
 }
 
-module.exports = Object.freeze({ createTrainerGroup, LIBRARY, GROUP_MESSAGES });
+module.exports = Object.freeze({ createTrainerGroup, LIBRARY, GROUP_MESSAGES, isLaneId });

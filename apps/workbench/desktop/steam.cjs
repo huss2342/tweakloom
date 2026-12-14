@@ -15,7 +15,7 @@ const MANIFEST = /^appmanifest_([0-9]{1,10})\.acf$/i;
 const run = promisify(execFile);
 
 async function defaultSteamRoots() {
-  if (process.platform !== 'win32') return [];
+  if (process.platform !== 'win32') return { roots: [], fallback: null };
   const executable = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
   const queries = [];
   for (const hive of ['HKCU', 'HKLM']) {
@@ -32,8 +32,8 @@ async function defaultSteamRoots() {
     }
   }
   const roots = (await Promise.all(queries)).filter(Boolean);
-  roots.push(path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam'));
-  return roots;
+  const fallback = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam');
+  return { roots, fallback };
 }
 
 async function plainPath(value, directory) {
@@ -122,14 +122,14 @@ function installComponent(value) {
 }
 
 async function discoverInstalledGames({ steamRoots } = {}) {
-  const roots = steamRoots ?? await defaultSteamRoots();
-  const libraries = [];
-  const seen = new Set();
+  const { roots, fallback } = steamRoots === undefined ? await defaultSteamRoots() : { roots: steamRoots };
+  const libraries = new Map();
   const games = new Map();
   let bytesLeft = MAX_TOTAL_BYTES;
   let entriesLeft = MAX_ENTRIES;
   let manifestsLeft = MAX_MANIFESTS;
   let complete = true;
+  let scanned = 0;
   const deadline = Date.now() + 10000;
   const available = () => {
     if (bytesLeft > 0 && entriesLeft > 0 && manifestsLeft > 0 && Date.now() < deadline) return true;
@@ -163,19 +163,24 @@ async function discoverInstalledGames({ steamRoots } = {}) {
       return {};
     } finally { await handle?.close(); }
   };
-  const add = async (root) => {
+  const add = async (root, required = true) => {
     if (typeof root !== 'string') { complete = false; return; }
     const key = process.platform === 'win32' ? root.toLowerCase() : root;
-    if (seen.has(key)) return;
-    seen.add(key);
-    if (libraries.length >= 64) { complete = false; return; }
-    if (await plainPath(root, true)) libraries.push(path.resolve(root));
+    const previous = libraries.get(key);
+    if (previous) {
+      previous.required ||= required;
+      return;
+    }
+    if (libraries.size >= 64) { complete = false; return; }
+    if (await plainPath(root, true)) libraries.set(key, { root: path.resolve(root), required });
+    else if (required) complete = false;
   };
   if (!Array.isArray(roots)) throw new Error('Steam roots must be an array');
   if (roots.length > 32) complete = false;
   for (const root of roots.slice(0, 32)) await add(root);
+  if (fallback) await add(fallback, false);
   // Only direct references from initial roots; never crawl VDF links recursively.
-  for (const root of [...libraries]) {
+  for (const { root } of [...libraries.values()]) {
     const folders = (await metadata(path.join(root, 'steamapps/libraryfolders.vdf'), true)).libraryfolders;
     if (!folders || typeof folders !== 'object') continue;
     for (const [key, entry] of Object.entries(folders)) {
@@ -184,13 +189,17 @@ async function discoverInstalledGames({ steamRoots } = {}) {
       if (typeof value === 'string' && value) await add(value);
     }
   }
-  for (const root of libraries) {
+  for (const { root, required } of libraries.values()) {
     if (!available()) break;
     const apps = path.join(root, 'steamapps');
-    if (!await plainPath(apps, true)) continue;
+    if (!await plainPath(apps, true)) {
+      if (required) complete = false;
+      continue;
+    }
     try {
       const files = [];
       const directory = await fs.promises.opendir(apps);
+      scanned++;
       for await (const entry of directory) {
         if (!available()) break;
         entriesLeft--;
@@ -213,10 +222,11 @@ async function discoverInstalledGames({ steamRoots } = {}) {
         if (await plainPath(path.join(apps, 'common', state.installdir), true)) {
           const canonical = String(Number(id));
           if (!games.has(canonical)) games.set(canonical, { app_id: canonical, name: name.trim(), store: 'Steam' });
-        }
+        } else complete = false;
       }
     } catch { complete = false; }
   }
+  complete = complete && scanned > 0;
   const result = { games: [...games.values()].sort((a, b) =>
     a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.app_id.localeCompare(b.app_id)),
   checked_utc: new Date().toISOString(), complete };

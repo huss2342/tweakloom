@@ -32,7 +32,7 @@ from trainerctl.catalog_publication import (INDEX_NAME, MANIFEST_NAME, CatalogPu
                                             CatalogPublicationError, PAGE_PARTIAL_EXIT, sha256_file)
 from trainerctl.files import atomic_write_utf8, require_plain_path
 from trainerctl.library_covers import COVERS_DIR, SYNC_GUARD, SYNC_GUARD_MAX_BYTES, acquire_lease, lease_held
-from trainerctl.library_layout import HARVEST_LOCK, REFRESH_RECEIPT, SYNC_LEASE_ENV, TITLE_IDENTITY_REGISTRY
+from trainerctl.library_layout import DATAPACK_STATE, HARVEST_LOCK, REFRESH_RECEIPT, SYNC_LEASE_ENV, TITLE_IDENTITY_REGISTRY
 from trainerctl.mirror_catalog import UNIT_CACHE_NAME, MirrorCatalog, MirrorError, library_available
 from trainerctl.mirror_maps import (MAP_PAGES_KEY_ENV, MAP_PAGES_RESTAMP_ENV, MAX_RESTAMP_SOURCES,
                                    current_map_pages, map_page_path, map_rows_digest)
@@ -551,12 +551,22 @@ def _library_inputs(root):
         mirror_toml = hashlib.sha256(settings.read_bytes()).hexdigest()
     except FileNotFoundError:
         mirror_toml = None
+    state = source / DATAPACK_STATE
+    try:
+        require_plain_path(state)
+        info = state.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 32 << 20:
+            raise Doubt('invalid installed datapack state')
+        datapack_state = sha256_file(state)
+    except FileNotFoundError:
+        datapack_state = None
     return {
         'runtime': {'python': sys.version, 'executable': sys.executable,
                     'pmtiles': _package_version('pmtiles'), 'options': list(BUILD_OPTIONS)},
         'settings': mirror_toml,
         'library': {'top': _listing(source, skip={COVERS_DIR}),
-                    'meta': _listing(source / '_meta', skip={Path(SYNC_GUARD).name})},
+                    'meta': _listing(source / '_meta', skip={Path(SYNC_GUARD).name}),
+                    'datapack_state': datapack_state},
     }
 
 

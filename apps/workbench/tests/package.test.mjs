@@ -12,14 +12,15 @@ import {
   MAX_INPUT_BYTES,
   PACKAGE_INPUTS,
 } from '../scripts/inputs.mjs';
+import { LINUX_ELECTRON, LINUX_PACKAGE_INPUTS, LINUX_RELEASE_ASSET } from '../scripts/linux-inputs.mjs';
 import { exportPortable, stageBuildSelection } from '../scripts/local-output.mjs';
 import { publishGeneration, withPublicationLock } from '../scripts/publication.mjs';
 
 const project = fileURLToPath(new URL('..', import.meta.url));
-const staged = new Set(PACKAGE_INPUTS);
+const staged = new Set([...PACKAGE_INPUTS, ...LINUX_PACKAGE_INPUTS]);
 
 test('every reviewed input exists as one real file within the size cap', async () => {
-  for (const relative of PACKAGE_INPUTS) {
+  for (const relative of staged) {
     const file = path.join(project, relative);
     const info = await lstat(file);
     assert.ok(info.isFile(), `${relative} is not a file`);
@@ -41,7 +42,7 @@ test('nothing in desktop/ or shell/ is silently left out of the package', async 
 });
 
 test('tests, scripts and node_modules never enter the staged app', () => {
-  for (const relative of PACKAGE_INPUTS) {
+  for (const relative of staged) {
     assert.ok(!relative.startsWith('tests/'), relative);
     assert.ok(!relative.startsWith('scripts/'), relative);
     assert.ok(!relative.startsWith('node_modules/'), relative);
@@ -73,6 +74,19 @@ test('outer entry publication has its own explicit npm command', async () => {
   assert.equal(scripts['package:windows'], 'node scripts/package-windows.mjs');
   assert.equal(scripts['prepare:portable'], 'node scripts/prepare-portable.mjs');
   assert.equal(scripts['publish:outer'], 'node scripts/prepare-portable.mjs --publish-outer');
+});
+
+test('Linux release has a reviewed runtime pin, Linux entry point and separate packaging commands', async () => {
+  const { scripts, devDependencies } = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'));
+  assert.equal(devDependencies.electron, LINUX_ELECTRON.version);
+  assert.match(LINUX_ELECTRON.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(LINUX_ELECTRON.archive, `electron-v${LINUX_ELECTRON.version}-linux-x64.zip`);
+  assert.equal(LINUX_RELEASE_ASSET, 'Tweakloom-linux-x64.tar.gz');
+  assert.equal(scripts['package:linux'], 'node scripts/package-linux.mjs');
+  assert.equal(scripts['smoke:linux'], 'node scripts/smoke-linux.mjs');
+  assert.ok(LINUX_PACKAGE_INPUTS.includes('desktop/linux-main.cjs'));
+  assert.deepEqual(PACKAGE_INPUTS.filter((file) => LINUX_PACKAGE_INPUTS.includes(file)),
+    ['desktop/offline.cjs', 'shell/theme.css']);
 });
 
 test('instrumented publication selects only its test pointer and cannot be exported by pin', async (t) => {

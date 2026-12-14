@@ -403,17 +403,22 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
   // Why a mod could not be compared with the others (mod_overlaps).
   const UNCHECKED = Object.freeze({ opaque: 'Tweakloom can’t check what it changes.',
     'runtime-entries': 'Its entries appear only when it runs, so they can’t be checked yet.',
+    'approval-required': 'Overlap checks wait for your approval.',
     changed: 'Its files changed, so it wasn’t checked. Review it to check it again.',
     unreadable: 'Its files can’t be read to check it.' });
   const MOD_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const LEGACY_ADDED_LANE = 'added:store-trainer';
+  const addedLaneId = folderId => folderId === 'store-trainer' ? LEGACY_ADDED_LANE : folderId;
+  const laneIdValid = value => typeof value === 'string' && value.length <= 48
+    && (MOD_KEY.test(value) || value === LEGACY_ADDED_LANE);
   const failureCode = failure => String(failure?.code
     || /\[TweakloomNative:([A-Z_]{1,64})\]/.exec(String(failure?.message || ''))?.[1] || '');
   // IN_USE names the mod (and control) already changing that value: [holder:<modId> <controlId>].
   const inUseHolder = failure => {
     if (failureCode(failure) !== 'IN_USE') return null;
-    const match = /\[holder:([a-z0-9]+(?:-[a-z0-9]+)*)(?: ((?:ref|mod):[A-Za-z0-9:_-]{1,150}))?\]/
+    const match = /\[holder:(added:store-trainer|[a-z0-9]+(?:-[a-z0-9]+)*)(?: ((?:ref|mod):[A-Za-z0-9:_-]{1,150}))?\]/
       .exec(String(failure?.message || ''));
-    return match && match[1].length <= 48 ? { modId: match[1], controlId: match[2] || null } : { modId: null, controlId: null };
+    return match && laneIdValid(match[1]) ? { modId: match[1], controlId: match[2] || null } : { modId: null, controlId: null };
   };
   const pairKey = (left, right) => [String(left), String(right)].sort().join(' ');
   // A code-first Lua mod's problems as "line N: message" rows.
@@ -432,7 +437,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
     try {
       modsBridge.onChanged(change => {
         if (!change || typeof change.titleId !== 'string' || typeof change.modId !== 'string') return;
-        if (modActive(modRuntime(change.modId))) changedWhileRunning.add(change.titleId + ' ' + change.modId);
+        if (modActive(modRuntime(addedLaneId(change.modId)))) changedWhileRunning.add(change.titleId + ' ' + change.modId);
         if (mounted?.titleId !== change.titleId) return;
         // Read the trainer again once any list request already under way has settled.
         const pending = modLoads.get(change.titleId);
@@ -517,12 +522,10 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
           // held: the trainer keeps this value in place (Freeze).
           || !(control.held === undefined || typeof control.held === 'boolean'))
         throw new Error('Invalid trainer controls');
-      if (!(control.modId === undefined || (typeof control.modId === 'string' && control.modId.length <= 48
-          && MOD_KEY.test(control.modId)))) throw new Error('Invalid trainer controls');
+      if (!(control.modId === undefined || laneIdValid(control.modId))) throw new Error('Invalid trainer controls');
       // paused: its hold waits while another mod's change covers that memory; coveredBy names that mod.
       if (!(control.paused === undefined || typeof control.paused === 'boolean')
-          || !(control.coveredBy === undefined || (control.coveredBy && typeof control.coveredBy.modId === 'string'
-            && control.coveredBy.modId.length <= 48 && MOD_KEY.test(control.coveredBy.modId)
+          || !(control.coveredBy === undefined || (control.coveredBy && laneIdValid(control.coveredBy.modId)
             && (control.coveredBy.controlId === undefined || (typeof control.coveredBy.controlId === 'string'
               && /^(?:ref|mod):[A-Za-z0-9:_-]{1,150}$/.test(control.coveredBy.controlId))))))
         throw new Error('Invalid trainer controls');
@@ -535,8 +538,8 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
     }
     // Several mods of one game: each with its own phase, error and cleanup.
     if (snapshot.mods !== undefined && (!Array.isArray(snapshot.mods) || snapshot.mods.length > 34
-        || snapshot.mods.some(mod => !mod || typeof mod.modId !== 'string' || mod.modId.length > 48
-          || !MOD_KEY.test(mod.modId) || !['own', 'trainerlib', 'ce'].includes(mod.engine) || !phases.includes(mod.phase)
+        || snapshot.mods.some(mod => !mod || !laneIdValid(mod.modId)
+          || !['own', 'trainerlib', 'ce'].includes(mod.engine) || !phases.includes(mod.phase)
           || typeof mod.ready !== 'boolean' || !mod.cleanup || typeof mod.cleanup.required !== 'boolean'
           || !(mod.hosting === undefined || mod.hosting === null || ['external', 'game'].includes(mod.hosting))
           || !(mod.error === null || (mod.error && typeof mod.error.code === 'string' && mod.error.code.length <= 64)))))
@@ -708,12 +711,17 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
   const selection = (titleId) => {
     const rows = own(data.mods, titleId) && Array.isArray(data.mods[titleId]) ? data.mods[titleId] : [];
     const ids = new Set(rows.filter(row => row[6]?.variantId).map(row => row[6].variantId));
+    const managed = Array.isArray(data.datapack_trainers) && data.datapack_trainers.includes(titleId);
+    const managedIds = row => managed ? data.datapack_variants?.[row[4]] || [] : [];
     const variants = (own(data.variants, titleId) && Array.isArray(data.variants[titleId])
-      ? data.variants[titleId] : []).filter(row => ids.has(row[4]));
+      ? data.variants[titleId] : []).filter(row => ids.has(row[4]) || managedIds(row).length > 0);
     for (const id of ids) if (!variants.some(row => row[4] === id)) variants.push(['', '', 0, 0, id]);
-    const installedStore = (data.installed || []).find(game => game.stable_id === titleId)?.store?.toLowerCase();
+    const installed = (data.installed || []).find(game => game.stable_id === titleId);
+    const installedStore = installed?.store?.toLowerCase();
     const desired = volatileVariants.get(titleId) || prefs.variants[titleId];
     const selected = variants.find(row => row[4] === desired)
+      || variants.find(row => ids.has(row[4]) && managedIds(row).includes(installed?.app_id))
+      || variants.find(row => managedIds(row).includes(installed?.app_id))
       || variants.find(row => row[0] === installedStore) || variants[0];
     const added = addedRows(titleId);
     return { rows: [...rows.filter(row => !row[6]?.variantId || row[6].variantId === selected?.[4]), ...added],
@@ -1272,7 +1280,8 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
     launchSlot.append(launch, launchFeedback);
     const state = { q: '', favoritesOnly: false, showHidden: false, pending: new Set(), drafts: new Map(),
       variantPending: false, restoreFocus: null, modMenu: null, modRename: null, modRemove: null, modsNotice: '',
-      modsAlert: false, modsBusy: false, modWarn: null, modErrors: new Map(), conflict: null, ceMissing: null, launching: null, launched: new Map() };
+      modsAlert: false, modsBusy: false, modWarn: null, dllWarn: null, modErrors: new Map(), conflict: null,
+      ceMissing: null, launching: null, launched: new Map() };
     void loadMods(titleId);
     // Code-first Lua: main watches this game's Lua trainers while its page is open.
     if (typeof modsBridge?.watch === 'function') Promise.resolve(modsBridge.watch(titleId)).catch(() => {});
@@ -2474,9 +2483,9 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
     const addedCard = (mod, count) => {
       const based = mod.derivedFrom ? ' of ' + mod.derivedFrom.name : '';
       const item = modCard(mod.name, MOD_FORMATS[mod.format] || 'Trainer',
-        mod.copiedHere ? 'Editable · copy' + based + ' (third-party)'
+        mod.managed ? 'Datapack · third-party' : mod.copiedHere ? 'Editable · copy' + based + ' (third-party)'
           : mod.derivedFrom ? 'third-party · shared copy' : 'third-party · unreviewed',
-        mod.format === 'launch-only' ? null : count);
+        mod.format === 'launch-only' || (mod.managed && !mod.acknowledged && !count) ? null : count);
       // A copy stays third-party: its code came from someone else until it is rewritten.
       if (mod.derivedFrom && !mod.copiedHere) item.append(make('p', 'mod-pack-note', 'Based on ' + mod.derivedFrom.name + '.'));
       item.classList.add('is-added');
@@ -2496,14 +2505,16 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
         item.querySelector('.mod-pack-title-row').append(file);
       }
       if (mod.status === 'problems') {
-        const note = make('p', 'mod-pack-note mod-pack-problem', 'Its Lua has problems. Fix them in its file:');
+        const note = make('p', 'mod-pack-note mod-pack-problem', mod.managed
+          ? 'This datapack trainer’s Lua has problems.' : 'Its Lua has problems. Fix them in its file:');
         note.setAttribute('role', 'alert');
         item.append(note);
         const rows = problemList(mod.problems);
         if (rows) item.append(rows);
-      } else if (mod.status !== 'ok') item.append(make('p', 'mod-pack-note', mod.status === 'changed'
-        ? 'Its files changed after it was added.' : 'Some of its files are missing or can’t be read.'));
-      if (changedWhileRunning.has(titleId + ' ' + mod.id) && modActive(modRuntime(mod.id)))
+      } else if (mod.status !== 'ok') item.append(make('p', 'mod-pack-note', mod.managed
+        ? 'Repair this trainer in Manage downloads.' : mod.status === 'changed'
+          ? 'Its files changed after it was added.' : 'Some of its files are missing or can’t be read.'));
+      if (changedWhileRunning.has(titleId + ' ' + mod.id) && modActive(modRuntime(addedLaneId(mod.id))))
         item.append(make('p', 'mod-pack-note', 'Changed while running. Stop and start it again to use the new version.'));
       else changedWhileRunning.delete(titleId + ' ' + mod.id);
       if (mod.format === 'launch-only')
@@ -2513,6 +2524,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
       if (unchecked && UNCHECKED[unchecked.reason]) item.append(make('p', 'mod-pack-note', UNCHECKED[unchecked.reason]));
       if (MOD_ENGINES[mod.format]) item.append(runControls(mod, MOD_ENGINES[mod.format]));
       else if (mod.format === 'launch-only') item.append(launchControls(mod));
+      if (mod.managed) return item;
       const menuId = 'mod-pack-menu-' + mod.id;
       const open = state.modMenu === mod.id;
       const more = button('⋯', () => {
@@ -2619,7 +2631,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
     // one-time warning was accepted for its exact files, and every choice that
     // could change the game twice is the person's, said plainly.
     const modName = modId => modId === 'store-trainer' ? 'the store’s trainer'
-      : addedMods.get(titleId)?.mods.find(mod => mod.id === modId)?.name || 'another trainer';
+      : addedMods.get(titleId)?.mods.find(mod => addedLaneId(mod.id) === modId)?.name || 'another trainer';
     const liveLabel = live => !live ? '' : live.cleanup.required ? 'Cleanup unconfirmed' : modReady(live) ? 'Running'
       : live.phase === 'starting' || (live.phase === 'ready' && !live.ready) ? 'Starting…'
         : live.phase === 'stopping' ? 'Stopping…' : live.phase === 'failed' ? 'Could not start' : '';
@@ -2637,6 +2649,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
       MOD_UNAVAILABLE: 'This trainer is no longer in your Trainers folder.',
       OWN_MANIFEST_INVALID: 'This trainer’s files can’t be run. Remove it and add it again.',
       MOD_FORMAT: 'This trainer’s files can’t be run. Remove it and add it again.',
+      MOD_VARIANT: 'This download is for a different Steam edition.',
       CE_MISSING: 'Tweakloom can’t find Cheat Engine. Install it from its official site, or choose where it is.',
       CE_START_FAILED: 'Cheat Engine did not connect. Start again, and choose Yes when it asks to run the Tweakloom script.',
       CE_MOD_UNAVAILABLE: 'This trainer is no longer in your Trainers folder.',
@@ -2654,7 +2667,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
       try { reply = await modsBridge.launch(titleId, mod.id); } catch { reply = null; }
       state.launching = null;
       if (reply?.ok === true) state.launched.set(mod.id, reply.method === 'shell' ? 'Opened through Windows' : 'Opened');
-      else if (['LAUNCH_NOT_ACKNOWLEDGED', 'LAUNCH_CHANGED'].includes(reply?.code)) return openRunWarning(mod, 'launch');
+      else if (['LAUNCH_NOT_ACKNOWLEDGED', 'LAUNCH_CHANGED'].includes(reply?.code)) return openRunWarning(mod);
       else state.modErrors.set(mod.id, ({
         LAUNCH_UNAVAILABLE: 'This program is no longer in your Trainers folder, or it can’t be read.',
         LAUNCH_FAILED: 'Windows did not start this program.',
@@ -2679,11 +2692,11 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
           if (code === 'CE_MISSING') state.ceMissing = mod.id;
         }
       } finally { runtimeBusy = ''; panel?.draw(); }
-      if (review) await openRunWarning(mod, engine);
+      if (review) await openRunWarning(mod);
       else focusKeyed('mod-stop-' + mod.id) || focusKeyed('mod-start-' + mod.id);
     };
-    const openRunWarning = async (mod, engine) => {
-      state.modWarn = { modId: mod.id, kind: 'run', engine, review: null, message: 'Checking its files…' };
+    const openRunWarning = async mod => {
+      state.modWarn = { modId: mod.id, review: null, message: 'Checking its files…' };
       draw();
       let reply = null;
       try { reply = await modsBridge.review(titleId, mod.id); } catch { reply = null; }
@@ -2699,7 +2712,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
       try { reply = await modsBridge.acknowledge(titleId, mod.id, review.sha256); } catch { reply = null; }
       if (reply?.ok !== true) {
         // The files changed while the warning was open: show what is there now.
-        if (reply?.code === 'MOD_CHANGED') return openRunWarning(mod, engine);
+        if (reply?.code === 'MOD_CHANGED') return openRunWarning(mod);
         state.modWarn = { ...state.modWarn, message: modMessage(reply?.code) };
         draw();
         return;
@@ -2709,43 +2722,64 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
       const fresh = addedMods.get(titleId)?.mods.find(item => item.id === mod.id) || { ...mod, acknowledged: true };
       await startAdded(fresh, engine, { reviewed: true });
     };
+    const dllPairKey = (variantId, left, right) => JSON.stringify([titleId, variantId, pairKey(left, right)]);
+    const warnForDll = ({ id, name, hosting }, resume, startKey) => {
+      const variantId = selection(titleId).variantId;
+      if (!grouped() || runtime.titleId !== titleId || runtime.variantId !== variantId) return false;
+      const others = runtime.mods.filter(item => item.engine === 'trainerlib' && item.modId !== id
+        && modActive(item) && !dllPairs.has(dllPairKey(variantId, id, item.modId)));
+      if (!others.length) return false;
+      state.dllWarn = { id, name, hosting, variantId, others: others.map(item => item.modId), resume, startKey };
+      draw();
+      focusKeyed('dll-confirm-' + id);
+      return true;
+    };
+    const startLibrary = async () => {
+      const { variantId } = selection(titleId);
+      if (!variantId) return;
+      if (warnForDll({ id: 'store-trainer', name: 'The store’s trainer' }, startLibrary, 'trainer-start')) return;
+      await runtimeAction('start', { titleId, variantId });
+      focusKeyed('trainer-stop') || focusKeyed('trainer-start');
+    };
     const startAdded = async (mod, engine, { reviewed = false } = {}) => {
-      // Another DLL trainer of this game is running: say what that means first.
-      if (engine === 'trainerlib') {
-        const others = (grouped() ? runtime.mods : []).filter(item => item.engine === 'trainerlib'
-          && item.modId !== mod.id && modActive(item));
-        if (others.some(other => !dllPairs.has(pairKey(mod.id, other.modId)))) {
-          state.modWarn = { modId: mod.id, kind: 'dll', engine, others: others.map(other => other.modId), reviewed };
-          draw();
-          focusKeyed('mod-run-' + mod.id);
-          return;
-        }
-      }
-      if (!reviewed && !mod.acknowledged) return openRunWarning(mod, engine);
+      if (engine === 'trainerlib' && warnForDll({ id: addedLaneId(mod.id), name: mod.name, hosting: mod.hosting },
+        () => startAdded(mod, engine, { reviewed }), 'mod-start-' + mod.id)) return;
+      if (!reviewed && !mod.acknowledged) return openRunWarning(mod);
       await startAddedNow(mod, engine);
+    };
+    const dllWarningPanel = warn => {
+      const box = make('div', 'mod-pack-warning');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', 'Run two DLL trainers?');
+      box.append(make('p', 'mod-pack-warning-lead', 'Tweakloom can’t check two DLL trainers against each other.'),
+        make('p', '', warn.name + ' and ' + warn.others.map(modName).join(', ')
+          + ' may change the same things or crash the game.'));
+      if (warn.hosting === 'game') box.append(make('p', '', 'It runs inside the game. If another in-game DLL trainer '
+        + 'already ran since the game started, restart the game first.'));
+      const run = button('Run both', () => {
+        state.dllWarn = null;
+        draw();
+        if (selection(titleId).variantId !== warn.variantId) return;
+        for (const other of warn.others) dllPairs.add(dllPairKey(warn.variantId, warn.id, other));
+        void warn.resume();
+      }, 'button primary');
+      run.dataset.focusKey = 'dll-confirm-' + warn.id;
+      run.disabled = !!runtimeBusy || !!gameLaunch?.pending || !runtimeValid;
+      const cancel = button('Cancel', () => {
+        state.dllWarn = null;
+        draw();
+        focusKeyed(warn.startKey);
+      }, 'button');
+      cancel.dataset.focusKey = 'dll-cancel-' + warn.id;
+      box.append(run, cancel);
+      return box;
     };
     const warningPanel = (mod, engine, warn) => {
       const box = make('div', 'mod-pack-warning');
       box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', warn.kind === 'dll' ? 'Run two DLL trainers?' : 'Run ' + mod.name + '?');
+      box.setAttribute('aria-label', 'Run ' + mod.name + '?');
       const cancel = button('Cancel', () => { state.modWarn = null; draw(); focusKeyed('mod-start-' + mod.id); }, 'button');
       cancel.dataset.focusKey = 'mod-run-cancel-' + mod.id;
-      if (warn.kind === 'dll') {
-        box.append(make('p', 'mod-pack-warning-lead', 'Tweakloom can’t check two DLL trainers against each other.'),
-          make('p', '', mod.name + ' and ' + warn.others.map(modName).join(', ')
-            + ' may change the same things or crash the game.'));
-        if (mod.hosting === 'game') box.append(make('p', '', 'It runs inside the game. If another in-game DLL trainer '
-          + 'already ran since the game started, restart the game first.'));
-        const run = button('Run both', () => {
-          for (const other of warn.others) dllPairs.add(pairKey(mod.id, other));
-          state.modWarn = null;
-          void startAdded(mod, engine, { reviewed: warn.reviewed });
-        }, 'button primary');
-        run.dataset.focusKey = 'mod-run-' + mod.id;
-        run.disabled = !!runtimeBusy;
-        box.append(run, cancel);
-        return box;
-      }
       const review = warn.review;
       box.append(make('p', 'mod-pack-warning-lead', mod.name + ' is third-party code nobody has reviewed.'),
         make('p', '', engine === 'launch'
@@ -2770,11 +2804,12 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
     };
     const runControls = (mod, engine) => {
       const box = make('div', 'mod-pack-run');
-      const live = modRuntime(mod.id);
+      const id = addedLaneId(mod.id);
+      const live = modRuntime(id);
       const status = make('span', 'mod-pack-live', liveLabel(live));
       status.setAttribute('role', 'status');
       if (modActive(live)) {
-        const stop = button('Stop', () => void runtimeAction('stop', { modId: mod.id }), 'button');
+        const stop = button('Stop', () => void runtimeAction('stop', { modId: id }), 'button');
         stop.setAttribute('aria-label', 'Stop ' + mod.name);
         stop.dataset.focusKey = 'mod-stop-' + mod.id;
         stop.disabled = !!runtimeBusy || live.phase === 'stopping';
@@ -2785,7 +2820,9 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
         start.setAttribute('aria-label', 'Start ' + mod.name);
         start.dataset.focusKey = 'mod-start-' + mod.id;
         start.disabled = !trainer || !runtimeValid || !!runtimeBusy || !!gameLaunch?.pending || !selected.variantId
-          || otherGameRunning() || ['damaged', 'problems'].includes(mod.status) || state.modWarn?.modId === mod.id;
+          || otherGameRunning() || ['damaged', 'problems'].includes(mod.status) || state.modWarn?.modId === mod.id
+          || (mod.managed && mod.status === 'changed')
+          || state.dllWarn?.id === id;
         start.title = !selected.variantId ? 'Tweakloom doesn’t know this game’s store yet.'
           : otherGameRunning() ? 'Trainers are running in another game. Stop them first.'
             : 'Run this trainer in the running game';
@@ -2826,6 +2863,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
         box.append(choose);
       }
       if (state.modWarn?.modId === mod.id) box.append(warningPanel(mod, engine, state.modWarn));
+      if (state.dllWarn?.id === id) box.append(dllWarningPanel(state.dllWarn));
       return box;
     };
     const launchControls = mod => {
@@ -2948,7 +2986,8 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
         const items = make('ul', 'mod-overlaps-list');
         items.setAttribute('aria-labelledby', lead.id);
         for (const row of overlaps.slice(0, 20))
-          items.append(make('li', '', modName(row.a.modId) + ' › ' + row.a.name + ' and ' + modName(row.b.modId) + ' › '
+          items.append(make('li', '', modName(addedLaneId(row.a.modId)) + ' › ' + row.a.name
+            + ' and ' + modName(addedLaneId(row.b.modId)) + ' › '
             + row.b.name + (row.certainty === 'likely' ? ' probably' : '')
             + (row.kind === 'same' ? ' change the same value.' : ' change overlapping memory.')));
         box.append(lead, items);
@@ -3131,6 +3170,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
       const cursor = active?.selectionStart;
       root.replaceChildren();
       const selected = selection(titleId);
+      if (state.dllWarn && state.dllWarn.variantId !== selected.variantId) state.dllWarn = null;
       if (trainer && selected.variants.length) {
         const steam = selected.variants.find(variant => variant[4] === selected.variantId)?.[0] === 'steam';
         const request = gameLaunch?.titleId === titleId && gameLaunch.variantId === selected.variantId ? gameLaunch : null;
@@ -3259,11 +3299,12 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
         const header = make('div', 'trainer-header');
         const phase = make('strong', 'trainer-phase', label); phase.setAttribute('role', 'status');
         const actions = make('div', 'trainer-actions');
-        const start = button('Start trainer', () => void runtimeAction('start', { titleId, variantId: selected.variantId }), 'button primary');
+        const start = button('Start trainer', () => void startLibrary(), 'button primary');
         start.dataset.focusKey = 'trainer-start';
         const otherGame = activeRuntime() && !ownSession;
         const busyMod = modId => grouped() ? modActive(modRuntime(modId)) || otherGame : activeRuntime();
-        start.disabled = !!gameLaunch?.pending || !runtimeValid || !!runtimeBusy || busyMod('store-trainer') || !selected.variantId;
+        start.disabled = !!gameLaunch?.pending || !runtimeValid || !!runtimeBusy || busyMod('store-trainer')
+          || !selected.variantId || state.dllWarn?.id === 'store-trainer';
         actions.append(start);
         if (grouped() && ownSession) {
           // The store's trainer stops here; added trainers stop on their cards.
@@ -3279,6 +3320,7 @@ window.TweakloomControlView = Object.freeze({ create(bridge, data, changed = () 
         }
         header.append(phase, actions);
         note.append(header);
+        if (state.dllWarn?.id === 'store-trainer') note.append(dllWarningPanel(state.dllWarn));
         if (activeRuntime() && !ownSession) note.append(make('p', '', 'Stop the other trainer to switch games.'));
         if (selected.variantId) {
           const compatibility = make('p', 'compatibility-note', 'Compatibility unverified');

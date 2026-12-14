@@ -259,7 +259,7 @@ def test_generated_pages_load_only_local_files(built: MirrorCatalog, tmp_path: P
         assert_offline_page(render_map_page(built, map_row(built, source_map_id), mirror_root=built.mirror_root),
                             f'map page {source_map_id}')
     assert_offline_page(render_dashboard([], tmp_path), 'dashboard')
-    for name in ('missing.html', 'overlay.html'):
+    for name in ('missing.html', 'overlay.html', 'datapacks.html'):
         assert_offline_page((ROOT / 'apps/workbench/shell' / name).read_text(encoding='utf-8'), name)
 
 
