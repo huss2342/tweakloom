@@ -29,7 +29,7 @@ spec lists the exact files to include. These paths are relative to the spec.
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
-$publisherStage = '.workbench/datapack-publisher'
+$publisherStage = '.workbench/datapack-publisher-fixture'
 New-Item -ItemType Directory -Force "$publisherStage/input" | Out-Null
 '{"name":"Station map","slug":"station-map"}' |
     Set-Content -Encoding ascii "$publisherStage/input/station.json"
@@ -63,7 +63,9 @@ download size, expanded size and digest.
 
 Use `kind: "trainer"` and `"files": {"trainers/trainer.tweakloom-mod": "input/station.tweakloom-mod"}`
 for a reviewed portable trainer export. Use a separate package ID and the same
-`game_id` and `steam_app_ids` to offer a trainer and map for one game. A map needs
+`game_id` and `steam_app_ids` to offer a trainer and map for one game. Set `title`
+to the game’s name and optionally set `name` to the specific trainer or map name.
+A map needs
 `map/metadata.json` with a display `name` and an optional `slug`, up to 64 KiB.
 List other map JSON and raster files explicitly. Put raster assets in
 `map/assets/` or `map/tiles/`. For raster PMTiles, use `map/tiles/map.pmtiles`
@@ -93,11 +95,46 @@ for any public feed.
 R2 Standard currently includes monthly allowances for storage and requests and
 free internet egress. [Cloudflare R2 pricing](https://developers.cloudflare.com/r2/pricing/)
 
+### Publish after an owner sync
+
+The owner publisher prepares compatible files from `data/library/` and
+`Trainers/`. It keeps the current catalog online while uploading changed
+archives and skips uploads when the inventory is unchanged. Player Sync still
+checks for changes to the packs installed on the player’s PC.
+
+The owner publisher runs from the source checkout with `boto3` installed in the
+local Python environment. Its settings directory defaults to
+`.workbench/datapack-publisher/`. Generate its `signing.key` with the `keygen`
+command above and keep a secure backup. Put the publisher name, dedicated R2 bucket
+name, and S3 endpoint in `publisher.json` under `publisher`, `bucket`, and
+`endpoint`. Put the bucket-scoped Object Read & Write credential in the private
+`r2-credentials.json` file under `access_key_id` and `secret_access_key`. Restrict
+access to the settings directory to the account that runs Sync.
+[R2 API credentials](https://developers.cloudflare.com/r2/api/tokens/)
+
+Set `max_storage_bytes` in `publisher.json` to a positive byte count as a
+string. The owner publisher checks projected bucket storage, including archives
+from prior revisions, before uploading a new revision. Use one publisher per bucket.
+
+```powershell
+.\.venv\Scripts\python.exe apps/datapack-sync/publish_owner.py --inventory
+.\.venv\Scripts\python.exe apps/datapack-sync/publish_owner.py --dry-run
+.\.venv\Scripts\python.exe apps/datapack-sync/publish_owner.py
+```
+
+The first command reports the local inventory. The dry run compares it with the
+existing signed catalog. A regular run publishes it. The `--sync` flag runs the
+existing owner Sync Library launcher first and publishes only after it exits
+successfully. An existing author sync process can call the regular publish
+command after it releases its workflow lease. Publication takes the lease to
+protect the library reads. A failed upload leaves the last published catalog
+usable and can be retried on the next sync.
+
 ### Choose public or private access
 
 Use a dedicated public bucket only for the signed packages cleared for
-redistribution and their catalog. Keep local trainer DLLs, Cheat Engine tables,
-game files, source libraries, and signing keys outside it. A public bucket is
+redistribution and their catalog. Keep raw library and trainer folders,
+game files, private settings, and signing keys local. A public bucket is
 readable by anyone with an object URL, even if the landing page omits that URL.
 Review permissions for the actual content and applicable publisher terms
 before sharing it. [Cloudflare public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/)

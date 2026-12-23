@@ -13,12 +13,13 @@ See the [staging guide](DATAPACK_HOSTING.md) for both desktop downloads and the 
 | Tweakloom for Linux | GitHub Releases | `Tweakloom-linux-x64.tar.gz` includes the portable Linux app. Players create game entries, import their own mods, and can start compatible Linux x64 tools. |
 | Optional datapack | Dedicated Cloudflare R2 Standard bucket on a public HTTPS [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/#custom-domains) | One signed catalog, one immutable archive per game and content type, and a separately published catalog URL and signing key fingerprint. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) includes a 10 GB-month Standard storage allowance and free egress. |
 
-Make the datapack from explicitly selected, reviewed content with permission to
-redistribute it. Keep the owner's entire `data/library/`, `Trainers/`, local
-settings, and harvest databases private. The Phasmophobia table stays private
-pending publisher permission. The catalog can start with fictional fixtures,
-then one small approved game. Accounts, subscriptions, and an always-on app
-server are unnecessary for the first rollout. Donations remain optional.
+Publish trainer and map exports with redistribution permission. The source
+folders `data/library/` and `Trainers/`, the owner's settings, and harvest
+databases stay local. The owner has approved publishing the current trainer
+and map collection, including the Phasmophobia table. The publisher produces
+separate packs from compatible files in those folders. Accounts, subscriptions,
+and an always-on app server are unnecessary for the first rollout. Donations
+remain optional.
 
 Keep approved public feed objects in a dedicated bucket. Sharing a catalog URL
 without listing it on the website still allows anyone with the URL to fetch it.
@@ -28,6 +29,15 @@ unauthenticated HTTPS requests. [Cloudflare R2 access and authorization](https:/
 
 The Linux download opens to an empty local workspace. The player adds their own
 games and files. The rest of this plan describes the optional Windows datapack flow.
+
+## Owner sync
+
+After a successful library sync, the owner publisher acquires the workflow
+lease. It reads the compatible trainer and map inventory, preserves unchanged
+package versions, and sends only changed archives to R2. Once those objects are
+available, it replaces the signed catalog using the previous catalog’s ETag.
+A failed publish leaves the prior catalog accessible. The owner publisher and
+its private keys and credentials are outside the player installation.
 
 ## Player flow
 
