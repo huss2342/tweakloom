@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Get Tweakloom for Windows or Linux and keep your game mods and tools together.">
+  <meta name="description" content="Install Tweakloom for Windows or Linux and find the official catalog for trainers and maps.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
-  <title>Tweakloom — Game mods and tools</title>
+  <title>Install Tweakloom</title>
   <link rel="stylesheet" href="styles.css">
   <script src="release.js" defer></script>
 </head>
@@ -23,15 +23,15 @@
   <main id="main" class="wrap">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <h1 id="hero-title">Trainers, maps and game mods</h1>
-        <p class="intro">Keep your mods and tools together. Use trainer controls, offline maps, and optional datapacks on Windows.</p>
+        <h1 id="hero-title">Install Tweakloom</h1>
+        <p class="intro">Get the app for Windows or Linux. On Windows, download trainers and maps for the games you choose.</p>
         <div class="actions">
           <div>
-            <a class="button primary" id="windows-download" href="https://github.com/huss2342/tweakloom/releases">View Windows releases</a>
-            <p class="release-status" id="windows-status" role="status">Windows x64</p>
+            <a class="button primary" id="windows-download" href="https://github.com/huss2342/tweakloom/releases/latest/download/Tweakloom-Setup-windows-x64.exe">Download Windows setup</a>
+            <p class="release-status" id="windows-status" role="status">Windows x64 · Setup executable</p>
           </div>
           <div>
-            <a class="button secondary" id="linux-download" href="https://github.com/huss2342/tweakloom/releases">View Linux releases</a>
+            <a class="button secondary" id="linux-download" href="https://github.com/huss2342/tweakloom/releases/latest/download/Tweakloom-linux-x64.tar.gz">Download Linux archive</a>
             <p class="release-status" id="linux-status" role="status">Linux x64 · Portable archive</p>
           </div>
         </div>
@@ -47,27 +47,39 @@
       <section id="install" aria-labelledby="install-title">
         <h2 id="install-title">Install on Windows</h2>
         <ol>
-          <li>Download the Windows setup executable.</li>
-          <li>Run setup and choose a folder for Tweakloom.</li>
-          <li>Open the datapack catalog in the downloads window.</li>
+          <li><strong>Run Windows setup.</strong> Choose an install folder. Tweakloom opens <strong>Manage downloads</strong> when setup finishes.</li>
+          <li><strong>Fetch the catalog.</strong> Paste the official URL into <strong>Datapack URL</strong> and click <strong>Fetch catalog</strong>. Enter the fingerprint and click <strong>Verify publisher</strong>.</li>
+          <li><strong>Choose what to download.</strong> Tweakloom preselects catalog matches for installed Steam games. Uncheck any pack you want to skip, or use <strong>Choose games</strong> to browse other titles. Use <strong>Review changes</strong> to see the size, then <strong>Install selected</strong>.</li>
         </ol>
-        <p>For the portable ZIP, extract the entire archive and run <code>Tweakloom.exe</code>. <a href="https://github.com/huss2342/tweakloom/releases">All release assets</a></p>
+        <p>Using the <a href="https://github.com/huss2342/tweakloom/releases">portable ZIP</a>? Extract it, run <code>Tweakloom.exe</code>, then open <strong>View → Manage downloads</strong>.</p>
       </section>
 
-      <section aria-labelledby="linux-title">
+      <section id="datapacks" aria-labelledby="datapacks-title">
+        <h2 id="datapacks-title">Official datapack</h2>
+        <p>The first catalog release covers <strong>Phasmophobia</strong>. It includes <strong>Phasmophobia field kit</strong>, <strong>Phasmophobia trainer</strong>, and 13 maps.</p>
+        <div class="pack-fields">
+          <div>
+            <label for="catalog-url">Datapack URL</label>
+            <div class="copy-field">
+              <input id="catalog-url" type="url" readonly value="https://tweakloom-datapacks.pages.dev/catalog.json" spellcheck="false">
+              <button class="button secondary copy-button" type="button" data-copy="catalog-url" data-copied="Catalog URL copied." hidden>Copy URL</button>
+            </div>
+          </div>
+          <div>
+            <label for="publisher-fingerprint">Publisher fingerprint</label>
+            <div class="copy-field">
+              <input id="publisher-fingerprint" type="text" readonly value="0efd5318b19a1e62f699691267277c0a575e27ef16d904f1d3e06fb19fd0e7cd" spellcheck="false">
+              <button class="button secondary copy-button" type="button" data-copy="publisher-fingerprint" data-copied="Publisher fingerprint copied." hidden>Copy fingerprint</button>
+            </div>
+          </div>
+        </div>
+        <p id="copy-status" class="copy-status" role="status"></p>
+        <p><a href="https://github.com/huss2342/tweakloom/blob/main/docs/project/DATAPACK_HOSTING.md#make-your-own-datapack-link">Make and host your own datapack</a></p>
+      </section>
+
+      <section id="linux" class="linux" aria-labelledby="linux-title">
         <h2 id="linux-title">Install on Linux</h2>
-        <ol>
-          <li>Download <code>Tweakloom-linux-x64.tar.gz</code>.</li>
-          <li>Extract the whole archive to a writable folder.</li>
-          <li>Open <code>Tweakloom</code> or run <code>./Tweakloom</code> from the extracted folder.</li>
-        </ol>
-        <p>Add a game, then choose <strong>Add mod</strong>. You can run compatible Linux x64 tools after confirming. Imported files live in the app’s <code>Trainers/</code> folder.</p>
-      </section>
-
-      <section id="datapacks" class="datapacks" aria-labelledby="datapacks-title">
-        <h2 id="datapacks-title">Add a datapack on Windows</h2>
-        <p>Open <strong>Get trainers and maps</strong> on first launch or <strong>View → Manage downloads</strong> later. Paste a publisher’s catalog URL and verify their signing fingerprint.</p>
-        <p>Tweakloom selects packs for your installed Steam games. Uncheck any game, trainer or map you want to skip. Browse the full catalog for other games and review the download size before installing.</p>
+        <p>Extract the Linux archive into a writable folder and run <code>./Tweakloom</code>. Use <strong>Add game</strong>, then <strong>Add mod</strong> to bring in compatible local tools.</p>
       </section>
     </div>
   </main>
