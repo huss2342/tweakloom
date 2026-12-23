@@ -51,9 +51,12 @@ def compile_helpers(project, output):
     for relative, destination in [('apps/trainerlib-host/build.ps1', output / 'hosts'),
                                   ('apps/trainer-input/build.ps1', output / 'input')]:
         script = plain(project / relative)
+        # A hidden Windows subprocess cannot inherit console handles. Forward
+        # both streams explicitly so compiler diagnostics reach the caller.
         subprocess.run([str(powershell), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
                         str(script), '-OutputRoot', str(destination)], cwd=project,
-                       check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                       check=True, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
 
 def checked_pair(source, target, filename, architecture, *, trainer):
