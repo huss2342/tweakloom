@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { ROOT, resolveBuild } from './local-output.mjs';
 
 export async function launchWorkbench(root, args = [], start = spawn) {
-  if (args.some((arg) => !/^--view=(catalog|my-games|maps|my-maps|dashboard)$/.test(arg)) || args.length > 1)
-    throw new Error('Usage: Start Tweakloom.cmd [--view=catalog|my-games|maps|my-maps|dashboard]');
+  if (args.some((arg) => !/^--view=(catalog|my-games|maps|my-maps|dashboard|downloads)$/.test(arg)) || args.length > 1)
+    throw new Error('Usage: Start Tweakloom.cmd [--view=catalog|my-games|maps|my-maps|dashboard|downloads]');
   const { executable } = await resolveBuild(root);
   const child = start(executable, [`--workbench=${path.join(root, '.workbench')}`, ...args], {
     cwd: root, shell: false, detached: true, stdio: 'ignore', windowsHide: false,

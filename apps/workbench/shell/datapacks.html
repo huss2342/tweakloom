@@ -75,9 +75,10 @@
               <fieldset>
                 <legend>Content</legend>
                 <label class="check"><input id="kind-trainer" type="checkbox" checked> Trainers</label>
-                <label class="check"><input id="kind-map" type="checkbox"> Maps</label>
+                <label class="check"><input id="kind-map" type="checkbox" checked> Maps</label>
               </fieldset>
             </div>
+            <p id="selected-count" class="muted" role="status" aria-atomic="true" hidden></p>
             <p id="steam-scan-warning" class="notice muted" hidden>Steam scan was incomplete. Removal suggestions are unavailable.</p>
             <label for="game-filter">Search games</label>
             <input id="game-filter" type="search" maxlength="120" autocomplete="off">

@@ -158,6 +158,7 @@ test('the initial view comes from a validated flag and defaults to My Games', ()
   assert.equal(policy.initialView(['--view=catalog']), 'catalog');
   assert.equal(policy.initialView(['--view=maps']), 'maps');
   assert.equal(policy.initialView(['--view=dashboard']), 'dashboard');
+  assert.equal(policy.initialView(['--view=downloads']), 'downloads');
   // An unvalidated id must never reach path building.
   assert.equal(policy.initialView(['--view=../../../etc']), 'my-games');
   assert.equal(policy.initialView(['--view=']), 'my-games');

@@ -46,14 +46,19 @@ def plan(
     kinds: list[str],
     repairs: list[str],
     removals: list[str],
+    excluded_games: list[str] | None = None,
+    excluded_packages: list[str] | None = None,
 ) -> dict:
     """Preview work. Explicit repair/removal operates only on managed packages."""
     if mode not in _MODES or type(scan_complete) is not bool:
         raise ValueError("Invalid datapack selection mode.")
     current = {row["id"]: row for row in catalog["packages"]}
     all_rows = {**receipts, **current}
-    chosen_games = _choices(selected, {row["game_id"] for row in all_rows.values()}, "game")
+    game_ids = {row["game_id"] for row in all_rows.values()}
+    chosen_games = _choices(selected, game_ids, "game")
     chosen_kinds = _choices(kinds, _KINDS, "content type")
+    excluded_game_ids = _choices([] if excluded_games is None else excluded_games, game_ids, "excluded game")
+    excluded_package_ids = _choices([] if excluded_packages is None else excluded_packages, current, "excluded package")
     repair_ids = _choices(repairs, current.keys() & receipts.keys(), "reinstall")
     remove_ids = _choices(removals, receipts, "removal")
     if repair_ids & remove_ids:
@@ -68,7 +73,8 @@ def plan(
         matched = not installed_steam_ids.isdisjoint(candidate["steam_app_ids"])
         follows_mode = (mode == "all" or (mode == "installed" and matched)
                         or (mode == "custom" and candidate["game_id"] in chosen_games))
-        chosen = row is not None and follows_mode and candidate["kind"] in chosen_kinds
+        chosen = (row is not None and follows_mode and candidate["kind"] in chosen_kinds
+                  and candidate["game_id"] not in excluded_game_ids and package_id not in excluded_package_ids)
         selected_here = package_id in repair_ids or (chosen and package_id not in remove_ids)
         packages.append({
             **{key: candidate[key] for key in _PREVIEW_FIELDS},

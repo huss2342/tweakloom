@@ -15,9 +15,14 @@ const confirmDialog = byId('confirm-downloads');
 const applyButton = byId('apply-changes');
 const kindInputs = { trainer: byId('kind-trainer'), map: byId('kind-map') };
 const modeInputs = [...document.querySelectorAll('input[name="game-mode"]')];
+const selectedCount = byId('selected-count');
 const chosenGames = new Set();
+const excludedGames = new Set();
+const excludedPackages = new Set();
 const repairs = new Set();
 const removals = new Set();
+const downloadControls = [];
+const DOWNLOADABLE = new Set(['available', 'update', 'missing']);
 const PAGE_SIZE = 30;
 
 let busy = false;
@@ -28,10 +33,12 @@ let catalog = null;
 let games = [];
 let page = 0;
 let reviewed = null;
+let previousMode = 'installed';
+let customInitialized = false;
 
 const MESSAGE = {
   BAD_URL: 'Enter a public HTTPS catalog address.',
-  BAD_REQUEST: 'Some selections are invalid. Fetch the catalog again.',
+  BAD_REQUEST: 'Some selections no longer match this catalog. Fetch the catalog again and review the current packs.',
   CATALOG_UNAVAILABLE: 'The catalog could not be reached. Check the address and try again.',
   CATALOG_INVALID: 'The catalog could not be verified.',
   CATALOG_ROLLBACK: 'The source offered an older version of the catalog. Current downloads are unchanged.',
@@ -84,6 +91,42 @@ function mode() {
   return modeInputs.find(input => input.checked)?.value ?? 'installed';
 }
 
+function packageName(id) {
+  return id.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+function gameSelected(game, selection) {
+  if (selection === 'custom') return chosenGames.has(game.id);
+  return (selection === 'all' || game.matched) && !excludedGames.has(game.id);
+}
+
+function canChoosePackage(item, game, selection) {
+  return DOWNLOADABLE.has(item.status) && gameSelected(game, selection) &&
+    (selection !== 'installed' || item.matched) && kindInputs[item.kind]?.checked &&
+    !removals.has(item.id) && !repairs.has(item.id);
+}
+
+function packageSelected(item, game, selection) {
+  return repairs.has(item.id) || (canChoosePackage(item, game, selection) && !excludedPackages.has(item.id));
+}
+
+function updateDownloadChoices() {
+  selectedCount.hidden = !catalog || Boolean(offlineSource);
+  if (selectedCount.hidden) return;
+  const selection = mode();
+  for (const update of downloadControls) update(selection);
+  let gameCount = 0;
+  let packageCount = 0;
+  for (const game of games) {
+    const count = game.packages.filter(item => packageSelected(item, game, selection)).length;
+    if (count) gameCount++;
+    packageCount += count;
+  }
+  const gameLabel = gameCount === 1 ? 'game' : 'games';
+  const packageLabel = packageCount === 1 ? 'pack' : 'packs';
+  selectedCount.textContent = `${gameCount.toLocaleString()} ${gameLabel} · ${packageCount.toLocaleString()} ${packageLabel} selected`;
+}
+
 function showError(code) {
   status.textContent = '';
   error.textContent = Object.hasOwn(MESSAGE, code) ? MESSAGE[code] : MESSAGE.SYNC_FAILED;
@@ -127,7 +170,7 @@ function renderReview() {
     byId('download-total').textContent = bytes(reply.download_bytes);
     byId('disk-total').textContent = bytes(reply.disk_bytes);
     const rows = reply.actions.slice(0, 100).map(item => element('li',
-      `${ACTION[item.action] ?? 'Change'} · ${item.title} · ${KIND[item.kind] ?? 'Content'}`));
+      `${ACTION[item.action] ?? 'Change'} ${packageName(item.id)} · ${item.title}${item.bytes ? ` · ${bytes(item.bytes)}` : ''}`));
     if (reply.actions.length > rows.length) {
       rows.push(element('li', `And ${(reply.actions.length - rows.length).toLocaleString()} more`, 'muted'));
     }
@@ -135,7 +178,7 @@ function renderReview() {
   }
   if (!reply?.actions.length) applyButton.textContent = reply?.refresh_pending ? 'Refresh library…' : 'Apply changes';
   else if (reply.actions.every(item => item.action === 'install')) {
-    applyButton.textContent = reviewed.request.mode === 'all' ? 'Install all…' : 'Install selected…';
+    applyButton.textContent = 'Install selected…';
   } else applyButton.textContent = 'Apply changes…';
   updateApply();
 }
@@ -143,6 +186,7 @@ function renderReview() {
 function selectionChanged() {
   reviewed = null;
   resultView.hidden = true;
+  updateDownloadChoices();
   renderReview();
 }
 
@@ -161,12 +205,26 @@ function toggleValue(values, id, enabled) {
   else values.delete(id);
 }
 
-function packageRow(item, suggested) {
+function packageRow(item, game, suggested) {
   const row = element('li', undefined, 'package');
+  const name = packageName(item.id);
   const kind = KIND[item.kind] ?? 'Content';
   const details = [kind, `v${item.version}`, PACKAGE_STATUS[item.status] ?? 'Unknown'];
   if (item.status !== 'unavailable') details.push(`${bytes(item.bytes)} download`);
   if (suggested.has(item.id)) details.push('Remove suggested');
+  if (!offlineSource && DOWNLOADABLE.has(item.status)) {
+    const download = checkLabel(name, false, checked => {
+      toggleValue(excludedPackages, item.id, !checked);
+      selectionChanged();
+    });
+    download.wrapper.classList.add('package-name');
+    download.input.setAttribute('aria-label', `Download ${name} for ${game.title}`);
+    downloadControls.push(selection => {
+      download.input.checked = packageSelected(item, game, selection);
+      download.input.disabled = !canChoosePackage(item, game, selection);
+    });
+    row.append(download.wrapper);
+  } else row.append(element('div', name, 'package-name'));
   row.append(element('div', details.join(' · '), 'package-summary'));
   if (!item.managed) return row;
 
@@ -188,10 +246,10 @@ function packageRow(item, suggested) {
       }
       selectionChanged();
     });
-  const gameLabel = ` ${item.title} · ${item.id}`;
-  remove.input.setAttribute('aria-label', `Remove ${kind.toLowerCase()}${gameLabel}`);
+  const packageLabel = `${name} for ${game.title}`;
+  remove.input.setAttribute('aria-label', `Remove ${packageLabel}`);
   if (repair) {
-    repair.input.setAttribute('aria-label', `Reinstall ${kind.toLowerCase()}${gameLabel}`);
+    repair.input.setAttribute('aria-label', `Reinstall ${packageLabel}`);
     choices.append(repair.wrapper);
   }
   choices.append(remove.wrapper);
@@ -201,22 +259,25 @@ function packageRow(item, suggested) {
 
 function renderGames() {
   if (!catalog) return;
+  downloadControls.length = 0;
   const query = filter.value.trim().toLocaleLowerCase();
   const selection = mode();
   const relevant = selection === 'installed' ? games.filter(game => game.matched || game.managed) : games;
-  const shown = relevant.filter(game => !query || game.title.toLocaleLowerCase().includes(query));
+  const shown = relevant.filter(game => !query || game.title.toLocaleLowerCase().includes(query) ||
+    game.packages.some(item => packageName(item.id).toLocaleLowerCase().includes(query)));
   const pageCount = Math.ceil(shown.length / PAGE_SIZE);
   page = Math.min(page, Math.max(0, pageCount - 1));
   const start = page * PAGE_SIZE;
   const slice = shown.slice(start, start + PAGE_SIZE);
   const suggestions = new Set(catalog.removal_suggestions);
-  const custom = selection === 'custom';
   const rows = slice.map(game => {
     const row = element('li', undefined, 'game');
     const title = element('div', undefined, 'game-title');
-    if (custom) {
-      const option = checkLabel(game.title, chosenGames.has(game.id), checked => {
-        toggleValue(chosenGames, game.id, checked);
+    if (!offlineSource && (selection !== 'installed' || game.matched) &&
+        game.packages.some(item => item.status !== 'unavailable')) {
+      const option = checkLabel(game.title, gameSelected(game, selection), checked => {
+        if (selection === 'custom') toggleValue(chosenGames, game.id, checked);
+        else toggleValue(excludedGames, game.id, !checked);
         selectionChanged();
       });
       title.append(option.wrapper);
@@ -224,7 +285,7 @@ function renderGames() {
     row.append(title);
     if (game.matched) row.append(element('span', 'Installed on this PC', 'game-meta'));
     const packages = element('ul', undefined, 'packages');
-    for (const item of game.packages) packages.append(packageRow(item, suggestions));
+    for (const item of game.packages) packages.append(packageRow(item, game, suggestions));
     row.append(packages);
     return row;
   });
@@ -241,6 +302,7 @@ function renderGames() {
   byId('next-games').hidden = pageCount <= 1;
   byId('prev-games').disabled = page === 0;
   byId('next-games').disabled = page + 1 >= pageCount;
+  updateDownloadChoices();
 }
 
 function showCatalog(reply) {
@@ -270,6 +332,15 @@ function showCatalog(reply) {
   renderReview();
 }
 
+function resetChoices() {
+  repairs.clear();
+  removals.clear();
+  chosenGames.clear();
+  excludedGames.clear();
+  excludedPackages.clear();
+  customInitialized = mode() === 'custom';
+}
+
 function resetSource() {
   currentUrl = '';
   offlineSource = null;
@@ -280,35 +351,36 @@ function resetSource() {
   key.value = '';
   filter.value = '';
   page = 0;
-  repairs.clear();
-  removals.clear();
-  chosenGames.clear();
+  previousMode = 'installed';
   for (const input of modeInputs) input.checked = input.value === 'installed';
+  resetChoices();
   kindInputs.trainer.checked = true;
-  kindInputs.map.checked = false;
+  kindInputs.map.checked = true;
   clearError();
   status.textContent = '';
 }
 
-function previewRequest(verify) {
+function previewRequest(verify, refreshCatalog) {
   if (offlineSource) {
     return { operation: 'preview', offline: true, url: offlineSource.url, fingerprint: offlineSource.fingerprint,
       removals: [...removals], verify: true };
   }
   const selection = mode();
   return {
-    operation: 'preview', url: url.value.trim(), fingerprint: key.value.trim().toLowerCase(),
-    mode: selection, selected: selection === 'custom' ? [...chosenGames] : [],
+    operation: 'preview', url: url.value.trim(), fingerprint: refreshCatalog ? '' : key.value.trim().toLowerCase(),
+    mode: selection, selected: !refreshCatalog && selection === 'custom' ? [...chosenGames] : [],
     kinds: Object.keys(kindInputs).filter(kind => kindInputs[kind].checked),
-    repairs: [...repairs], removals: [...removals], verify,
+    excluded_games: !refreshCatalog && selection !== 'custom' ? [...excludedGames] : [],
+    excluded_packages: refreshCatalog ? [] : [...excludedPackages],
+    repairs: refreshCatalog ? [] : [...repairs], removals: refreshCatalog ? [] : [...removals], verify,
   };
 }
 
-async function requestPreview(trigger, { verify = false, openCatalog = false } = {}) {
+async function requestPreview(trigger, { verify = false, openCatalog = false, refreshCatalog = false } = {}) {
   if (busy || (!offlineSource && !byId('source-form').reportValidity())) return;
   clearError();
   selectionChanged();
-  const request = previewRequest(verify);
+  const request = previewRequest(verify, refreshCatalog);
   setBusy(true);
   status.textContent = verify ? 'Checking installed games and managed files…' : 'Reading the catalog…';
   const reply = await call(request);
@@ -317,6 +389,11 @@ async function requestPreview(trigger, { verify = false, openCatalog = false } =
     showError(reply?.code);
     trigger?.focus();
     return;
+  }
+  if (refreshCatalog) {
+    // The publisher may have withdrawn a pack or rotated its key. Keep the old choices until the fetch succeeds.
+    key.value = '';
+    resetChoices();
   }
   currentUrl = request.url;
   reviewed = { request, reply };
@@ -413,14 +490,7 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
   byId('source-form').addEventListener('submit', event => {
     event.preventDefault();
     if (offlineSource || url.value.trim() !== currentUrl) resetSource();
-    else {
-      // A publisher may have rotated its key or withdrawn a selected package.
-      key.value = '';
-      repairs.clear();
-      removals.clear();
-      chosenGames.clear();
-    }
-    void requestPreview(byId('fetch-catalog'), { openCatalog: true });
+    void requestPreview(byId('fetch-catalog'), { openCatalog: true, refreshCatalog: true });
   });
   byId('trust-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -448,9 +518,16 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
   });
   key.addEventListener('input', selectionChanged);
   for (const input of modeInputs) input.addEventListener('change', () => {
+    if (mode() === 'custom' && !customInitialized) {
+      for (const game of games) {
+        if (gameSelected(game, previousMode)) chosenGames.add(game.id);
+      }
+      customInitialized = true;
+    }
+    previousMode = mode();
     page = 0;
-    selectionChanged();
     renderGames();
+    selectionChanged();
   });
   for (const input of Object.values(kindInputs)) input.addEventListener('change', selectionChanged);
   filter.addEventListener('input', () => {

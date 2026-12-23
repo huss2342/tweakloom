@@ -24,9 +24,9 @@ internal static class Launcher
             string runtime = Path.Combine(root, "app");
             string executable = Path.Combine(runtime, "Tweakloom Workbench.exe");
             string workspace = Path.Combine(root, ".workbench");
-            string[] views = { "catalog", "my-games", "maps", "my-maps", "dashboard" };
+            string[] views = { "catalog", "my-games", "maps", "my-maps", "dashboard", "downloads" };
             if (args.Length > 1 || args.Any(arg => !views.Any(view => arg == "--view=" + view)))
-                throw new ArgumentException("Supported option: --view=catalog|my-games|maps|my-maps|dashboard");
+                throw new ArgumentException("Supported option: --view=" + string.Join("|", views));
             if (!File.Exists(executable))
                 throw new FileNotFoundException(missing);
             for (DirectoryInfo directory = new DirectoryInfo(runtime); directory != null; directory = directory.Parent)

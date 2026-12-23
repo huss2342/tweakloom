@@ -28,10 +28,12 @@ from store import (clear_refresh, digest, health, hex_id, managed_root, pending_
                    queue_refresh, reclaim, stage_object, state_at)
 from transport import fetch_catalog, fetch_package, normalize_catalog_url
 
-MAX_REQUEST = 256 * 1024
+# Keep in step with datapack-ipc.cjs. A catalog can have 10,000 IDs of 64 bytes each.
+MAX_REQUEST = 4 * 1024 * 1024
 TRAINER_STAGING_BYTES = 65 * 1024 * 1024
 CATALOG_READY = frozenset({"installed", "all", "custom"})
 REQUEST_FIELDS = frozenset({"operation", "url", "fingerprint", "mode", "selected", "kinds",
+                            "excluded_games", "excluded_packages",
                             "repairs", "removals", "verify", "steam_ids", "scan_complete", "token", "offline"})
 
 
@@ -112,7 +114,9 @@ def preview(root, before, url, catalog, request):
     try:
         result = plan(catalog, installed_steam_ids=ids, scan_complete=scan_complete, receipts=receipts,
                       mode=mode, selected=_choices(request, "selected", []),
-                      kinds=_choices(request, "kinds", ["trainer"]), repairs=repairs, removals=removals)
+                      kinds=_choices(request, "kinds", ["trainer"]), repairs=repairs, removals=removals,
+                      excluded_games=_choices(request, "excluded_games", []),
+                      excluded_packages=_choices(request, "excluded_packages", []))
     except (TypeError, ValueError) as exc:
         raise SyncError("BAD_REQUEST") from exc
     # The portable trainer inside its outer package is expanded by the

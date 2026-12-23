@@ -122,6 +122,7 @@ select, input[type="search"] { width: 100%; }
 }
 .notice.error { color: var(--tl-madder); border-color: var(--tl-madder-line); background: var(--tl-madder-soft); }
 #steam-scan-warning { margin: 0 0 var(--tl-space-4); }
+#selected-count { margin: 0 0 var(--tl-space-3); font-weight: 600; }
 
 .catalog-layout {
   display: grid;
@@ -146,6 +147,8 @@ select, input[type="search"] { width: 100%; }
 .game-title { margin: 0; font-weight: 650; }
 .game-meta, .package-summary, .empty-result, .pagination { color: var(--tl-ink-2); font-size: var(--tl-text-sm); }
 .package { margin-top: var(--tl-space-2); padding-left: var(--tl-space-3); border-left: 1px solid var(--tl-line); }
+.package-name { font-weight: 600; overflow-wrap: anywhere; }
+.package .check { min-height: 28px; }
 .package-summary { overflow-wrap: anywhere; }
 .package-options { display: flex; flex-wrap: wrap; gap: 0 var(--tl-space-4); }
 .package-options .check { font-size: var(--tl-text-sm); min-height: 28px; }

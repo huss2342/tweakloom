@@ -42,6 +42,17 @@ def test_default_all_and_custom_modes_show_exact_totals():
     assert custom["download_bytes"] == 250 and custom["actions"][0]["id"] == "grove-trainer"
 
 
+def test_installed_games_allow_individual_game_and_package_exclusions():
+    trainer = package("quarry")
+    map_pack = package("quarry", kind="map", size=500)
+    other = package("grove", steam_id="101", size=250)
+    result = preview(trainer, map_pack, other, installed_steam_ids={"100", "101"},
+                     excluded_games=["grove"], excluded_packages=["quarry-map"])
+    assert [row["id"] for row in result["actions"]] == ["quarry-trainer"]
+    assert [row["id"] for row in result["packages"] if row["selected"]] == ["quarry-trainer"]
+    assert result["download_bytes"] == 101 and result["disk_bytes"] == 202
+
+
 def test_updates_missing_and_modified_managed_content():
     trainer = package("quarry")
     map_pack = package("quarry", kind="map")
@@ -100,6 +111,8 @@ def test_explicit_removal_takes_precedence_over_all_mode():
 @pytest.mark.parametrize("selection", [
     {"selected": ["unknown-game"]}, {"kinds": ["trainer", "trainer"]}, {"mode": "everything"},
     {"repairs": ["quarry-trainer"]}, {"removals": ["quarry-trainer"]},
+    {"excluded_games": ["unknown-game"]}, {"excluded_packages": ["unknown-package"]},
+    {"excluded_packages": ["quarry-trainer", "quarry-trainer"]},
 ])
 def test_invalid_choices_cannot_address_unmanaged_packages(selection):
     with pytest.raises(ValueError):

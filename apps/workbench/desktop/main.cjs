@@ -830,7 +830,8 @@ async function start() {
     }
   });
 
-  await enqueueNavigation(() => showView(policy.initialView(process.argv))
+  const initialView = policy.initialView(process.argv);
+  await enqueueNavigation(() => (initialView === 'downloads' ? showDatapacks() : showView(initialView))
     .catch((error) => startupFailure(error instanceof Error ? error.message : error)));
   app.on('activate', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();

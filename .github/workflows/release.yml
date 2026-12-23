@@ -93,7 +93,7 @@ jobs:
           npm run package:windows
       - name: Verify the relocated Windows build with fictional content
         run: python tools/portable_smoke.py
-      - name: Assemble and hash the Windows ZIP
+      - name: Assemble the Windows ZIP and setup executable
         shell: pwsh
         run: |
           $out = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'tweakloom-windows-release') -Force
@@ -102,10 +102,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Tweakloom-windows-x64.zip" | Set-Content -Encoding ascii ("$asset.sha256")
+          $setup = Join-Path $out.FullName 'Tweakloom-Setup-windows-x64.exe'
+          python tools/setup_windows.py $asset $setup --sha256 $hash
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$setupHash  Tweakloom-Setup-windows-x64.exe" | Set-Content -Encoding ascii ("$setup.sha256")
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release
           path: |
+            ${{ runner.temp }}/tweakloom-windows-release/Tweakloom-Setup-windows-x64.exe
+            ${{ runner.temp }}/tweakloom-windows-release/Tweakloom-Setup-windows-x64.exe.sha256
             ${{ runner.temp }}/tweakloom-windows-release/Tweakloom-windows-x64.zip
             ${{ runner.temp }}/tweakloom-windows-release/Tweakloom-windows-x64.zip.sha256
           if-no-files-found: error
@@ -180,10 +187,11 @@ jobs:
         with:
           name: linux-release
           path: assets
-      - name: Verify both assets and write combined checksums
+      - name: Verify the release assets and write combined checksums
         working-directory: assets
         run: |
-          for asset in Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz; do
+          assets=(Tweakloom-Setup-windows-x64.exe Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz)
+          for asset in "${assets[@]}"; do
             read -r expected filename < "$asset.sha256"
             expected=${expected%$'\r'}
             filename=${filename%$'\r'}
@@ -191,11 +199,12 @@ jobs:
             actual=$(sha256sum "$asset")
             [[ "${actual%% *}" == "$expected" ]]
           done
-          sha256sum Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz > SHA256SUMS.txt
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-release-assets
           path: |
+            assets/Tweakloom-Setup-windows-x64.exe
             assets/Tweakloom-windows-x64.zip
             assets/Tweakloom-linux-x64.tar.gz
             assets/SHA256SUMS.txt
@@ -226,6 +235,6 @@ jobs:
             echo 'That Git tag already exists. Use a fresh release version.' >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz SHA256SUMS.txt \
+          gh release create "$RELEASE_TAG" Tweakloom-Setup-windows-x64.exe Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tweakloom $RELEASE_TAG" \
             --draft --generate-notes

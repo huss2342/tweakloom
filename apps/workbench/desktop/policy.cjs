@@ -238,12 +238,12 @@ function describe(target, _status, filePresent) {
   return target.label;
 }
 
-/** `--view=catalog` opens straight to a view; anything else is the default. */
+/** Accept only named startup destinations. */
 function initialView(argv) {
   const flag = argv.find((entry) => typeof entry === 'string' && entry.startsWith('--view='));
   if (!flag) return DEFAULT_VIEW;
   const requested = flag.slice('--view='.length);
-  return VIEWS.some((entry) => entry.id === requested) ? requested : DEFAULT_VIEW;
+  return requested === 'downloads' || VIEWS.some((entry) => entry.id === requested) ? requested : DEFAULT_VIEW;
 }
 
 /**

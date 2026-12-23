@@ -58,7 +58,7 @@
 
 ## Quick start on Windows
 
-1. **Get Tweakloom.** [Build from source](#build-from-source) or use an existing prepared copy.
+1. **Get Tweakloom.** Download `Tweakloom-Setup-windows-x64.exe` and run it to install Tweakloom and open Manage downloads. The portable ZIP and [source-build instructions](#build-from-source) are also available. [GitHub Releases](https://github.com/huss2342/tweakloom/releases)
 2. **Set up your library.** Choose **Get trainers and maps** and enter a publisher’s datapack URL, or choose **Open library folder** to copy in a library you already have. After copying files into `data/library/` beside `Tweakloom.exe`, choose **Build local library**. After a manual update, choose **View › Refresh local library**.
 3. **Open a game.** **My Games** shows installed Steam games with trainers or maps. **Trainers** lists games in the library. Open a game's **Trainers** tab to add trainers or **Maps** to view available maps.
 
@@ -66,7 +66,7 @@ A fresh checkout starts with an empty library. Tweakloom reads your files locall
 
 ### Optional datapacks
 
-Open **View › Manage downloads**, enter the publisher’s HTTPS catalog URL, and select **Fetch catalog**. Get the signing fingerprint from the publisher through a separate channel. The default selection matches Steam games on this PC. You can also choose games individually or select the full catalog, include maps, and review download and disk sizes before applying changes.
+Open **View › Manage downloads**, enter the publisher’s HTTPS catalog URL, and select **Fetch catalog**. Get the signing fingerprint from the publisher through a separate channel. Tweakloom selects the available trainers and maps for Steam games on this PC. Uncheck a game to skip all its packs, or uncheck an individual trainer or map. Browse the catalog for other games and review download and disk sizes before applying changes.
 
 Use **Sync** to preview updates, reinstall managed packs, or remove specific packs. If the publisher’s site is unavailable, select its saved source and choose **Manage installed packs offline**. Your local library files and manually added trainers stay in place. Each downloaded trainer still needs your approval before it can run. [Datapack format and hosting guide](docs/project/DATAPACK_HOSTING.md)
 

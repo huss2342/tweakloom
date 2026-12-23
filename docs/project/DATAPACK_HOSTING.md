@@ -11,8 +11,8 @@ selection matches the Steam games already on that PC.
 The [Pages workflow](../../.github/workflows/pages.yml) stages the three source
 files from `site/` and the fictional screenshot in `docs/media/game-page.png`.
 It runs on manual dispatch from the default branch. The website uses the
-`Tweakloom-windows-x64.zip` and `Tweakloom-linux-x64.tar.gz` assets on the latest
-stable GitHub Release. Keep those filenames consistent so both download links
+`Tweakloom-Setup-windows-x64.exe` (or `Tweakloom-windows-x64.zip`) and
+`Tweakloom-linux-x64.tar.gz` assets on the latest stable GitHub Release. Keep those filenames consistent so both download links
 follow the latest version without a new site deployment. [GitHub’s latest download links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
 
 To deploy after review and approval, set **Settings → Pages → Build and
@@ -85,7 +85,8 @@ for any public feed.
 3. Verify with a clean app copy using the staging catalog URL and independently
    supplied fingerprint. Confirm that fetching shows sizes without downloading
    packages, the approved install fetches only selected archives, and Sync
-   previews repairs and removals. Select **Maps** for the sample feed above.
+   previews repairs and removals. Verify that the map starts checked for its
+   detected game and that it can be unchecked before installation.
    Publish the final URL and fingerprint through
    an authenticated channel users can check independently of the feed.
 
@@ -108,7 +109,7 @@ invite-only feed would require adding sign-in and authorized requests. Keep
 private URLs, access credentials, and R2 API tokens off the website and out of
 the app ZIP. [R2 access control with Workers](https://developers.cloudflare.com/r2/api/workers/workers-api-usage/#5-bucket-access-and-privacy)
 
-## Stage the Windows release ZIP
+## Stage the Windows downloads
 
 Prepare a fresh runtime using the Windows build instructions and verify it in a
 relocated, clean fixture. [Desktop build guide](../../apps/workbench/README.md#build-and-portable-export)
@@ -123,12 +124,20 @@ Use a fresh staging folder for the ZIP and copy only these entries.
 | `tools/` | `refresh_library.py`, `trainer_plan.py`, `trainer_target.py`, `import_trainer_runtime.py`, `own_target.py`, `mod_store.py`, `mod_overlaps.py`, `ce_target.py`, `launch_target.py`, `commands/Refresh Library.cmd` |
 | `apps/datapack-sync/` | `main.py`, `format.py`, `planner.py`, `store.py`, `transport.py` |
 
-Name the final archive `Tweakloom-windows-x64.zip`. Check its inventory and
+Name the portable archive `Tweakloom-windows-x64.zip`. Check its inventory and
 record its SHA-256. Keep personal data, local trainers, signing keys, fixtures,
-caches, and build logs outside it. Stage the portable ZIP and checksum as
-separate attachments on the GitHub release for review. Users extract all of the
-ZIP files to one folder and launch `Tweakloom.exe` from there. GitHub also
-provides source archives for developers. Each release asset must be under 2 GiB.
+caches, and build logs outside it. Wrap the verified archive in the setup EXE.
+
+```powershell
+$zip = '.workbench/release/Tweakloom-windows-x64.zip'
+$setup = '.workbench/release/Tweakloom-Setup-windows-x64.exe'
+$verifiedHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+python tools/setup_windows.py $zip $setup --sha256 $verifiedHash
+```
+
+The setup EXE installs into a new folder and opens **Manage downloads**.
+For the portable ZIP, users extract the whole archive and launch `Tweakloom.exe`.
+Attach both Windows downloads and their checksums. Each asset must be under 2 GiB.
 [GitHub release storage limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
 
 ## Stage the Linux release archive
@@ -143,8 +152,9 @@ Linux x64 tools need explicit run approval, and other imports are stored as file
 ## Stage both GitHub release downloads
 
 Run the [release workflow](../../.github/workflows/release.yml) from `main` with
-an unused version tag. It builds and checks both archives, records their SHA-256
-checksums, and uploads a review artifact. Enable **Create an unpublished GitHub
+an unused version tag. It builds and checks the Windows setup executable,
+Windows ZIP and Linux archive, records their SHA-256 checksums, and uploads a
+review artifact. Enable **Create an unpublished GitHub
 Release** to attach those files to a draft. The release becomes the source for
 both website downloads after the reviewed draft is published. [Managing GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 

@@ -9,7 +9,7 @@ See the [staging guide](DATAPACK_HOSTING.md) for both desktop downloads and the 
 | What | Where | Contents |
 | --- | --- | --- |
 | Project website | GitHub Pages | Product overview, fictional screenshot, setup guidance, and links to the latest Windows and Linux builds. |
-| Tweakloom for Windows | [GitHub Releases](https://github.com/huss2342/tweakloom/releases) | An app-only portable archive named `Tweakloom-windows-x64.zip` attached to each stable release. Extract the full folder and open `Tweakloom.exe`. Include the runtime, tools, and dependency notices. The current prepared `app/` runtime measures about 532 MB before compression. Check the final ZIP against [GitHub's 2 GiB limit per asset](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). |
+| Tweakloom for Windows | [GitHub Releases](https://github.com/huss2342/tweakloom/releases) | An app-only setup executable named `Tweakloom-Setup-windows-x64.exe` and a portable `Tweakloom-windows-x64.zip`, with the runtime and dependency notices. Check each against [GitHub's 2 GiB limit per asset](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). |
 | Tweakloom for Linux | GitHub Releases | `Tweakloom-linux-x64.tar.gz` includes the portable Linux app. Players create game entries, import their own mods, and can start compatible Linux x64 tools. |
 | Optional datapack | Dedicated Cloudflare R2 Standard bucket on a public HTTPS [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/#custom-domains) | One signed catalog, one immutable archive per game and content type, and a separately published catalog URL and signing key fingerprint. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) includes a 10 GB-month Standard storage allowance and free egress. |
 
@@ -31,20 +31,21 @@ games and files. The rest of this plan describes the optional Windows datapack f
 
 ## Player flow
 
-1. **Get trainers and maps** on first launch or **View › Manage downloads** opens
-   the separate Sync companion. Existing **Open library folder** and **+ Add
-   trainer** remain available for offline setup.
+1. The Windows setup executable opens **Manage downloads** after installation.
+   In the app, choose **Get trainers and maps** on first launch or **View › Manage
+   downloads**. **Open library folder** and **+ Add trainer** remain available for
+   offline setup.
 2. The player enters a **Datapack URL**, such as
    `https://packs.example.com/catalog.json`, then clicks **Fetch catalog**.
    A fetch reads catalog metadata only. It shows the publisher and verifies the
    source before a player can install from it.
-3. **Games on this PC** is the default selection, matched by Steam App ID on the
-   PC. Players can **Choose games** or select **All games in this datapack**.
-   Trainers and maps have separate checkboxes so map downloads can be skipped.
-   A player with no matches can still choose specific games.
+3. **Games on this PC** selects the available trainers and maps for detected
+   Steam games. Players can uncheck an entire game or an individual pack. Use
+   **Choose games** to browse and select other titles or **All games in this
+   datapack** to start with the entire catalog selected.
 4. Preview lists game, content type, version, download size, and disk space.
-   Totals include only missing or changed selected packages. **Install all**
-   requires confirmation of the total. **Install** fetches the selected files,
+   Totals cover the selected packages that need downloading. **Install selected**
+   requires confirmation of the total, fetches the selected files,
    verifies them, and refreshes the local library once. Players start trainers
    separately through the existing consent flow.
 5. **Sync** rescans Steam and previews **Install**, **Update**, **Reinstall**,

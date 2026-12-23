@@ -309,6 +309,18 @@ test('first launch opens the offline downloads shell with a blank datapack addre
   }
 });
 
+test('the Windows setup startup option opens Manage downloads without a preconfigured source', async () => {
+  const fixtureRoot = await fixture({ catalog: false, dashboard: false });
+  const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile, ['--view=downloads']);
+  try {
+    await expect(page).toHaveURL('tweakloom-shell://startup/datapacks.html');
+    await expect(page.getByRole('heading', { name: 'Manage downloads' })).toBeVisible();
+    await expect(page.getByLabel('Datapack URL')).toHaveValue('');
+  } finally {
+    await app.close();
+  }
+});
+
 // Hard-link the locked Electron runtime and copy only the executable whose fuse
 // wire is rewritten, so the test never modifies node_modules.
 async function mirrorRuntime(source: string, target: string, executable: string) {

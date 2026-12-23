@@ -3,12 +3,12 @@
 ## 2026-12-14 — Downloads and Linux
 
 - The Linux x64 portable app starts without a library. Users add games and import their own files into `Trainers/`. Compatible Linux tools require confirmation before launch.
-- GitHub Pages looks up both platform assets on the latest stable GitHub Release. The release workflow prepares a draft with both archives and checksums.
+- GitHub Pages looks up both platform downloads on the latest stable GitHub Release and prefers the Windows setup executable. The release workflow prepares a draft with that executable, both portable archives, and checksums.
 - The staged Linux archive opened after a clean extraction on Linux x64 with Chromium sandboxing enabled. All five Linux store tests passed, including the owned executable fixture.
 
 ## 2026-12-13 — Optional datapacks
 
-- **Get trainers and maps** and **View › Manage downloads** open the URL-based setup. Preview defaults to installed Steam games and shows download and disk sizes before confirmation. Trainers and maps are selectable separately.
+- **Get trainers and maps** and **View › Manage downloads** open the URL-based setup. The Windows setup executable opens it after installation. The picker starts with installed Steam games selected, lets users uncheck games or individual packs, and shows download and disk sizes before confirmation.
 - A separate HTTPS companion verifies signed catalogs and archives. The offline library reads managed content under `data/library/_datapacks/`. Sync previews installs, updates, reinstalls, and removals. Offline removal and refresh recovery use local receipts.
 - The Windows ZIP and signed feed have separate staging procedures. Hosted deployment is pending. [Hosting guide](docs/project/DATAPACK_HOSTING.md)
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 import re
 import shutil
@@ -87,6 +88,57 @@ def test_default_preview_and_apply_download_only_the_matching_game(flow):
     assert again["trusted"] and again["download_bytes"] == 0
     assert command("sources")["sources"][0]["installed"] == 1
     assert command("preview", {"mode": "all"})["actions"][0]["id"] == "sequel-map"
+
+
+def test_excluded_pack_is_not_downloaded_and_selection_changes_require_a_new_preview(flow):
+    engine, command, _project, calls = flow
+    selection = {"steam_ids": ["987654", "987655"], "excluded_packages": ["sample-map"]}
+    reviewed = command("preview", selection)
+    assert [row["id"] for row in reviewed["actions"]] == ["sequel-map"]
+    assert reviewed["download_bytes"] == reviewed["actions"][0]["bytes"]
+    with pytest.raises(engine.SyncError, match="PREVIEW_CHANGED"):
+        command("apply", {**selection, "excluded_packages": [], "token": reviewed["token"]})
+    assert all(call[0] == "catalog" for call in calls)
+
+    assert command("apply", {**selection, "token": reviewed["token"]})["applied"] == 1
+    assert [call for call in calls if call[0] == "package"] == [("package", "sequel-map")]
+
+
+def test_all_games_can_be_seeded_as_custom_for_a_maximum_size_catalog(flow):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    engine, _, project, _ = flow
+    ids = [f"game-{index:059d}" for index in range(10_000)]
+    digest = "a" * 64
+    payload = catalog_payload([
+        {**metadata(), "id": game_id, "game_id": game_id, "bytes": 101, "expanded_bytes": 202,
+         "sha256": digest, "path": pack_format.immutable_path(game_id, 1, digest)} for game_id in ids
+    ])
+    raw = pack_format.sign_catalog(payload, Ed25519PrivateKey.from_private_bytes(bytes(range(32))))
+    request = engine.read_request(BytesIO(json.dumps({
+        "operation": "preview", "url": "https://fixture.example/catalog.json", "mode": "custom",
+        "kinds": ["map"], "selected": ids, "excluded_packages": [ids[-1]],
+    }).encode()))
+    result = engine.execute(project, request, read_catalog=lambda _url: raw)
+    assert len(result["actions"]) == 9_999 and result["download_bytes"] == 9_999 * 101
+    assert all(action["id"] != ids[-1] for action in result["actions"])
+
+
+def test_withdrawn_exclusion_requires_a_fresh_catalog_review(flow):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    engine, command, project, calls = flow
+    selection = {"mode": "all", "excluded_packages": ["sample-map"]}
+    reviewed = command("preview", selection)
+    original = pack_format.verify_catalog((project.parent / "published" / "catalog.json").read_bytes())
+    updated = pack_format.sign_catalog({
+        **catalog_payload([row for row in original["packages"] if row["id"] != "sample-map"]), "revision": 2,
+    }, Ed25519PrivateKey.from_private_bytes(bytes(range(32))))
+    with pytest.raises(engine.SyncError, match="BAD_REQUEST"):
+        command("apply", {**selection, "token": reviewed["token"]}, read_catalog=lambda _url: updated)
+    assert all(call[0] == "catalog" for call in calls)
+    fresh = command("preview", {"mode": "all"}, read_catalog=lambda _url: updated)
+    assert [row["id"] for row in fresh["actions"]] == ["sequel-map"]
 
 
 def test_stale_review_and_bad_archive_leave_existing_library_untouched(flow):

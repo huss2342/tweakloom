@@ -44,7 +44,7 @@ new string[] { Environment.CurrentDirectory, string.Join("|",args) }); }}
   await run(compiler, ['/nologo', '/target:winexe', '/reference:System.Windows.Forms.dll',
     ...(outer ? ['/define:OUTER_LAUNCHER'] : []),
     `/out:${launcher}`, path.join(ROOT, 'apps/workbench/scripts/Launcher.cs')], options);
-  for (const args of [[], ['--view=maps']]) {
+  for (const args of [[], ['--view=downloads']]) {
     if (args.length) {
       const moved = path.join(copied, 'moved ordinary app # location');
       await rename(location, moved);
