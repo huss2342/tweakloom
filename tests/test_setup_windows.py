@@ -64,7 +64,7 @@ def test_build_rejects_unapproved_windows_members(tmp_path, member):
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows setup uses the Windows .NET Framework compiler')
-def test_setup_installs_and_opens_downloads_without_overwriting(tmp_path):
+def test_setup_installs_and_opens_workbench_without_overwriting(tmp_path):
     compiler = (Path(os.environ['SystemRoot']) /
                 'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
     source = tmp_path / 'FictionalLauncher.cs'
@@ -98,7 +98,7 @@ class Harness {
             var setup = Assembly.LoadFile(args[0]).GetType("Setup", true);
             var scope = BindingFlags.NonPublic | BindingFlags.Static;
             setup.GetMethod("Install", scope).Invoke(null, new object[] { args[1] });
-            using (var process = (Process)setup.GetMethod("OpenDownloads", scope)
+            using (var process = (Process)setup.GetMethod("OpenWorkbench", scope)
                        .Invoke(null, new object[] { args[1] })) {
                 if (!process.WaitForExit(10000)) return 2;
                 return process.ExitCode;
@@ -118,7 +118,7 @@ class Harness {
     first = subprocess.run(command, env={**os.environ, 'PATH': ''}, capture_output=True, text=True,
                            timeout=20)
     assert first.returncode == 0, first.stderr
-    assert (destination / 'opened.txt').read_text().splitlines() == [str(destination), '--view=downloads']
+    assert (destination / 'opened.txt').read_text().splitlines() == [str(destination), '']
     assert (destination / 'app/resources/app.asar').read_bytes() == b'fictional desktop'
 
     user_data = destination / 'user-fixture.txt'

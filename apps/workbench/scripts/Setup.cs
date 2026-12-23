@@ -205,14 +205,14 @@ internal static class Setup
         catch (UnauthorizedAccessException) { }
     }
 
-    internal static Process OpenDownloads(string destination)
+    internal static Process OpenWorkbench(string destination)
     {
         destination = Path.GetFullPath(destination);
         RequireDirectory(destination);
         string launcher = Path.Combine(destination, "Tweakloom.exe");
         if ((File.GetAttributes(launcher) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new IOException("The installed launcher is not an ordinary file.");
-        return Process.Start(new ProcessStartInfo(launcher, "--view=downloads")
+        return Process.Start(new ProcessStartInfo(launcher)
         {
             UseShellExecute = false,
             WorkingDirectory = destination,
@@ -302,7 +302,7 @@ internal sealed class SetupWindow : Form
             folder.Enabled = browse.Enabled = install.Enabled = cancel.Enabled = true;
         }
         Installed = true;
-        try { using (Process child = Setup.OpenDownloads(destination)) { } }
+        try { using (Process child = Setup.OpenWorkbench(destination)) { } }
         catch (Exception)
         {
             MessageBox.Show(this, "Installation completed. Open Tweakloom.exe in the install folder.",

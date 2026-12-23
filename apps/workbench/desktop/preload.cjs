@@ -169,6 +169,10 @@ if (process.isMainFrame) {
       location.pathname === '/missing.html') {
     contextBridge.exposeInMainWorld('tweakloomStartup', Object.freeze({
       openDownloads: () => ipcRenderer.invoke('tweakloom:startup:open-downloads'),
+      startEmpty: (...args) => {
+        if (args.length) throw new TypeError('startEmpty accepts no arguments');
+        return ipcRenderer.invoke('tweakloom:startup:start-empty');
+      },
       openLibraryFolder: (...args) => {
         if (args.length) throw new TypeError('openLibraryFolder accepts no arguments');
         return ipcRenderer.invoke('tweakloom:startup:open-library-folder');
@@ -421,6 +425,11 @@ if (process.isMainFrame) {
   let installationListeners = 0;
   let runningListeners = 0;
   contextBridge.exposeInMainWorld('tweakloomLibrary', Object.freeze({
+    addGame: (name, ...args) => {
+      if (args.length || typeof name !== 'string' || name.length > 200)
+        throw new TypeError('addGame accepts a game name');
+      return ipcRenderer.invoke('tweakloom:library:add-game', name);
+    },
     installedGames: (...args) => {
       if (args.length) throw new TypeError('installedGames accepts no arguments');
       return ipcRenderer.invoke('tweakloom:installed-games:get');

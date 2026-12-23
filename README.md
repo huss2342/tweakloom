@@ -58,17 +58,17 @@
 
 ## Quick start on Windows
 
-1. **Get Tweakloom.** Download `Tweakloom-Setup-windows-x64.exe` and run it to install Tweakloom and open Manage downloads. The portable ZIP and [source-build instructions](#build-from-source) are also available. [GitHub Releases](https://github.com/huss2342/tweakloom/releases)
-2. **Set up your library.** Choose **Get trainers and maps** and enter a publisher’s datapack URL, or choose **Open library folder** to copy in a library you already have. After copying files into `data/library/` beside `Tweakloom.exe`, choose **Build local library**. After a manual update, choose **View › Refresh local library**.
-3. **Open a game.** **My Games** shows installed Steam games with trainers or maps. **Trainers** lists games in the library. Open a game's **Trainers** tab to add trainers or **Maps** to view available maps.
+1. **Download the app.** Run `Tweakloom-Setup-windows-x64.exe` to install Tweakloom. A portable ZIP is also available. [GitHub Releases](https://github.com/huss2342/tweakloom/releases)
+2. **Choose how to start.** Select **Start empty** to use your own games and trainers or **Add a datapack** to browse a hosted catalog. If you already have a library, choose **Open library folder**, copy your files into `data/library/` beside `Tweakloom.exe`, then choose **Build local library**.
+3. **Open a game.** **My Games** shows games you add and installed Steam games with trainers or maps. Choose **Add game** to create a local entry, then open its **Trainers** tab to import your own files. **Trainers** lists games in the full library, and **Maps** on a game page shows its available maps.
 
 A fresh checkout starts with an empty library. Tweakloom reads your files locally. If you already use the separate Sync tool, it can populate or update the library outside the app.
 
 ### Optional datapacks
 
-Open **View › Manage downloads**, enter the publisher’s HTTPS catalog URL, and select **Fetch catalog**. Get the signing fingerprint from the publisher through a separate channel. Tweakloom selects the available trainers and maps for Steam games on this PC. Uncheck a game to skip all its packs, or uncheck an individual trainer or map. Browse the catalog for other games and review download and disk sizes before applying changes.
+Open **View › Manage downloads** any time, paste the publisher’s HTTPS catalog URL, and select **Browse datapack**. Tweakloom checks the catalog signature and preselects matches from your installed Steam library. Expand a game to see its trainers and maps, then review the selected games and download size. The official catalog currently covers Phasmophobia. [Official datapack URL](https://tweakloom-datapacks.pages.dev/catalog.json)
 
-Use **Sync** to preview updates, reinstall managed packs, or remove specific packs. If the publisher’s site is unavailable, select its saved source and choose **Manage installed packs offline**. Your local library files and manually added trainers stay in place. Each downloaded trainer still needs your approval before it can run. [Datapack format and hosting guide](docs/project/DATAPACK_HOSTING.md)
+Use **Sync** to preview updates, reinstall content, or remove downloads. If the publisher’s site is unavailable, select its saved source and choose **Manage installed packs offline**. Your local library files and manually added trainers stay in place. Each downloaded trainer still needs your approval before it can run. [Datapack format and hosting guide](docs/project/DATAPACK_HOSTING.md)
 
 ## Quick start on Linux
 

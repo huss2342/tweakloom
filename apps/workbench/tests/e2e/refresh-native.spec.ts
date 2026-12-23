@@ -37,7 +37,7 @@ type Fixture = {
   manifest: string;
   map: string;
   choose: (id: string) => Promise<void>;
-  settleRefresh: (ok?: boolean) => Promise<void>;
+  settleRefresh: (ok?: boolean, args?: string[]) => Promise<void>;
   state: () => Promise<{
     enabled: boolean; title: string; feedback: RefreshTrace['feedback']; failedLoads: number[]; finishedLoads: string[];
   }>;
@@ -110,14 +110,14 @@ const test = base.extend<{ initialView: string; hasCatalog: boolean; fixture: Fi
         const choose = (id: string) => app.evaluate(({ BrowserWindow, Menu }, id) => {
           Menu.getApplicationMenu()!.getMenuItemById(`view-${id}`)!.click(undefined, BrowserWindow.getAllWindows()[0]);
         }, id);
-        const settleRefresh = async (ok = true) => {
+        const settleRefresh = async (ok = true, args = ['--json']) => {
           await expect.poll(() => app.evaluate(() => (globalThis as any).refreshTrace.requests.length)).toBe(1);
           const request = await app.evaluate((_electron, ok) => {
             const { resolve, ...input } = ((globalThis as any).refreshTrace as RefreshTrace).requests.shift()!;
             resolve({ ok });
             return input;
           }, ok);
-          expect(request).toEqual({ args: ['--json'], timeout: 15 * 60 * 1000 });
+          expect(request).toEqual({ args, timeout: 15 * 60 * 1000 });
           await expect.poll(async () => (await state()).enabled).toBe(true);
         };
         await use({ app, page, browser, manifest, map, choose, settleRefresh, state });
@@ -260,6 +260,7 @@ test.describe('setup refresh', () => {
 
   test('setup reports build completion with a separate warning if the new view is missing', async ({ fixture }) => {
     const { page, browser, settleRefresh, state } = fixture;
+    await page.getByText('Use an existing library', { exact: true }).click();
     const build = page.getByRole('button', { name: 'Build local library' });
     await build.click();
     await settleRefresh();
@@ -278,6 +279,7 @@ test.describe('setup refresh', () => {
 
   test('setup generation cannot reload or replace a newer native destination', async ({ fixture }) => {
     const { page, browser, choose, settleRefresh, state } = fixture;
+    await page.getByText('Use an existing library', { exact: true }).click();
     await page.getByRole('button', { name: 'Build local library' }).click();
     await choose('dashboard');
     await expect(page.getByRole('heading')).toHaveText('Fictional dashboard');
@@ -287,5 +289,14 @@ test.describe('setup refresh', () => {
     await settleRefresh();
     await expect(page).toHaveURL(/dashboard\.html$/);
     expect(await state()).toMatchObject({ title: 'Dashboard', feedback: [], finishedLoads: loads });
+  });
+
+  test('Start empty builds and opens My Games with local-only inputs', async ({ fixture }) => {
+    const { page, browser, settleRefresh } = fixture;
+    await page.getByRole('button', { name: 'Start empty' }).click();
+    await writeFile(browser, catalog('Fictional empty library', false));
+    await settleRefresh(true, ['--json', '--local-only']);
+    await expect(page).toHaveURL(/browser\.html#my-games$/);
+    await expect(page.getByRole('heading')).toHaveText('Fictional empty library');
   });
 });

@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Install Tweakloom for Windows or Linux and find the official catalog for trainers and maps.">
+  <meta name="description" content="Download Tweakloom for Windows or Linux and find the optional catalog for trainers and maps.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
-  <title>Install Tweakloom</title>
+  <title>Download Tweakloom</title>
   <link rel="stylesheet" href="styles.css">
   <script src="release.js" defer></script>
 </head>
@@ -23,8 +23,8 @@
   <main id="main" class="wrap">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <h1 id="hero-title">Install Tweakloom</h1>
-        <p class="intro">Get the app for Windows or Linux. On Windows, download trainers and maps for the games you choose.</p>
+        <h1 id="hero-title">Download Tweakloom</h1>
+        <p class="intro">Use your own game library or download trainers and maps for selected games on Windows.</p>
         <div class="actions">
           <div>
             <a class="button primary" id="windows-download" href="https://github.com/huss2342/tweakloom/releases/latest/download/Tweakloom-Setup-windows-x64.exe">Download Windows setup</a>
@@ -46,34 +46,22 @@
     <div class="setup">
       <section id="install" aria-labelledby="install-title">
         <h2 id="install-title">Install on Windows</h2>
-        <ol>
-          <li><strong>Run Windows setup.</strong> Choose an install folder. Tweakloom opens <strong>Manage downloads</strong> when setup finishes.</li>
-          <li><strong>Fetch the catalog.</strong> Paste the official URL into <strong>Datapack URL</strong> and click <strong>Fetch catalog</strong>. Enter the fingerprint and click <strong>Verify publisher</strong>.</li>
-          <li><strong>Choose what to download.</strong> Tweakloom preselects catalog matches for installed Steam games. Uncheck any pack you want to skip, or use <strong>Choose games</strong> to browse other titles. Use <strong>Review changes</strong> to see the size, then <strong>Install selected</strong>.</li>
-        </ol>
-        <p>Using the <a href="https://github.com/huss2342/tweakloom/releases">portable ZIP</a>? Extract it, run <code>Tweakloom.exe</code>, then open <strong>View → Manage downloads</strong>.</p>
+        <p>Run Windows setup and choose an install folder. Select <strong>Start empty</strong>, then <strong>Add game</strong> to use your own trainers.</p>
+        <p>Using the <a href="https://github.com/huss2342/tweakloom/releases">portable ZIP</a>? Extract it and run <code>Tweakloom.exe</code>.</p>
       </section>
 
       <section id="datapacks" aria-labelledby="datapacks-title">
-        <h2 id="datapacks-title">Official datapack</h2>
-        <p>The first catalog release covers <strong>Phasmophobia</strong>. It includes <strong>Phasmophobia field kit</strong>, <strong>Phasmophobia trainer</strong>, and 13 maps.</p>
-        <div class="pack-fields">
-          <div>
-            <label for="catalog-url">Datapack URL</label>
-            <div class="copy-field">
-              <input id="catalog-url" type="url" readonly value="https://tweakloom-datapacks.pages.dev/catalog.json" spellcheck="false">
-              <button class="button secondary copy-button" type="button" data-copy="catalog-url" data-copied="Catalog URL copied." hidden>Copy URL</button>
-            </div>
+        <h2 id="datapacks-title">Optional datapack</h2>
+        <p>The official catalog currently offers trainers and maps for <strong>Phasmophobia</strong>.</p>
+        <div class="catalog-link">
+          <label for="catalog-url">Datapack URL</label>
+          <div class="copy-field">
+            <input id="catalog-url" type="url" readonly value="https://tweakloom-datapacks.pages.dev/catalog.json" spellcheck="false">
+            <button class="button secondary copy-button" id="copy-catalog-url" type="button" hidden>Copy URL</button>
           </div>
-          <div>
-            <label for="publisher-fingerprint">Publisher fingerprint</label>
-            <div class="copy-field">
-              <input id="publisher-fingerprint" type="text" readonly value="0efd5318b19a1e62f699691267277c0a575e27ef16d904f1d3e06fb19fd0e7cd" spellcheck="false">
-              <button class="button secondary copy-button" type="button" data-copy="publisher-fingerprint" data-copied="Publisher fingerprint copied." hidden>Copy fingerprint</button>
-            </div>
-          </div>
+          <p id="copy-status" class="copy-status" role="status"></p>
         </div>
-        <p id="copy-status" class="copy-status" role="status"></p>
+        <p>Open <strong>View → Manage downloads</strong> any time. Paste the URL, select <strong>Browse datapack</strong>, and review the selected games and download size before installing.</p>
         <p><a href="https://github.com/huss2342/tweakloom/blob/main/docs/project/DATAPACK_HOSTING.md#make-your-own-datapack-link">Make and host your own datapack</a></p>
       </section>
 

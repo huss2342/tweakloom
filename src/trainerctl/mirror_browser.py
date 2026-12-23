@@ -207,6 +207,8 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
             source_map_id for stable_id, source_map_id, *_, coverage in map_rows
             if stable_id is not None and source_map_id and coverage])
     titles = projects.titles
+    local_games = {row[0] for row in titles if row[-1] == f'Trainers/{row[0]}/game.json'
+                   and source_ids.get(row[0]) == f'owner:{row[0]}'}
     # Locally fetched Steam art wins over the mirrored thumbnail; never fetched here.
     page_ids = {row[0]: source_ids.get(row[0]) for row in titles}
     page_ids = {stable_id: source_id for stable_id, source_id in page_ids.items() if source_id}
@@ -257,7 +259,7 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
         for app_id in combined:
             managed_titles.setdefault(app_id, set()).add(stable_id)
     for row in titles:
-        if row[0] not in managed_ids:
+        if row[0] not in managed_ids and row[0] not in local_games:
             names.setdefault(title_key(row[1]), []).append(row[0])
     if installed_games is None:
         from .installed_games import discover_installed_games
@@ -275,6 +277,7 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
         "counts": {**counts, "mods": counts.get("cheats", 0)},
         "genres": _genre_names(meta.get("genres_json", "")),
         "titles": title_rows,
+        "local_game_ids": sorted(local_games),
         "steam_app_ids": ids_by_title,
         "datapack_titles": list(managed_ids),
         "datapack_trainers": managed_trainers,
@@ -297,7 +300,7 @@ def render_browser(catalog: MirrorCatalog, *, include_mods: bool = True, limit: 
            "object-src 'none'") % (_script_hash(SCRIPT), _script_hash(css))
     installed_ids = {game["stable_id"] for game in installed}
     eligible_ids = {row[0] for row in titles if row[6] or maps.get(row[0])}
-    my_games = sum(1 for game in installed if game["stable_id"] in eligible_ids)
+    my_games = len(local_games | (installed_ids & eligible_ids))
     my_maps = sum(len(maps.get(stable_id, [])) for stable_id in installed_ids)
     nav = "".join(
         f'<a href="#{fragment}" data-nav>{_icon(icon)}<span>{label}</span>'

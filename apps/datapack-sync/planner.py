@@ -55,6 +55,9 @@ def plan(
     current = {row["id"]: row for row in catalog["packages"]}
     all_rows = {**receipts, **current}
     game_ids = {row["game_id"] for row in all_rows.values()}
+    installed_games = {
+        row["game_id"] for row in all_rows.values() if not installed_steam_ids.isdisjoint(row["steam_app_ids"])
+    }
     chosen_games = _choices(selected, game_ids, "game")
     chosen_kinds = _choices(kinds, _KINDS, "content type")
     excluded_game_ids = _choices([] if excluded_games is None else excluded_games, game_ids, "excluded game")
@@ -70,7 +73,12 @@ def plan(
     ):
         row, prior = current.get(package_id), receipts.get(package_id)
         status = _status(row, prior)
-        matched = not installed_steam_ids.isdisjoint(candidate["steam_app_ids"])
+        game_installed = candidate["game_id"] in installed_games
+        # Maps follow the game, while trainers follow their own Steam app IDs.
+        matched = (
+            game_installed if candidate["kind"] == "map"
+            else not installed_steam_ids.isdisjoint(candidate["steam_app_ids"])
+        )
         follows_mode = (mode == "all" or (mode == "installed" and matched)
                         or (mode == "custom" and candidate["game_id"] in chosen_games))
         chosen = (row is not None and follows_mode and candidate["kind"] in chosen_kinds
@@ -84,8 +92,7 @@ def plan(
             "selected": selected_here,
             "status": status,
         })
-        if (scan_complete and prior is not None and prior["steam_app_ids"]
-                and installed_steam_ids.isdisjoint(prior["steam_app_ids"])):
+        if scan_complete and prior is not None and prior["steam_app_ids"] and not game_installed:
             suggestions.append(package_id)
         if package_id in remove_ids:
             actions.append(_action(prior, "remove"))

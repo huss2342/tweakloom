@@ -17,15 +17,15 @@
     </header>
 
     <form id="source-form" class="panel" aria-labelledby="source-heading">
-      <h2 id="source-heading">Datapack source</h2>
+      <h2 id="source-heading">Add a datapack</h2>
       <fieldset id="source-inputs">
         <label for="datapack-url">Datapack URL</label>
         <div class="source-actions">
           <input id="datapack-url" type="url" required maxlength="2048" spellcheck="false" autocomplete="off"
             aria-describedby="url-help">
-          <button id="fetch-catalog" type="submit" class="button">Fetch catalog</button>
+          <button id="fetch-catalog" type="submit" class="button">Browse datapack</button>
         </div>
-        <p id="url-help" class="muted">Enter the publisher’s HTTPS catalog address. Fetching the catalog uses metadata only.</p>
+        <p id="url-help" class="muted">Paste an HTTPS catalog link to see the games and choose what to install.</p>
         <div id="saved-source-field" hidden>
           <label for="saved-source">Saved source</label>
           <select id="saved-source"><option value="">Choose a source</option></select>
@@ -47,37 +47,34 @@
         <h2 id="catalog-heading" tabindex="-1">Catalog</h2>
         <p id="publisher" class="muted"></p>
       </header>
-      <form id="trust-form" class="panel" aria-labelledby="trust-heading" hidden>
-        <h3 id="trust-heading">Verify publisher</h3>
-        <p id="trust-message">Get the signing fingerprint directly from the publisher and compare it with this catalog.</p>
-        <code id="published-fingerprint" class="fingerprint"></code>
-        <fieldset id="trust-inputs">
-          <label for="publisher-key">Publisher fingerprint</label>
-          <div class="source-actions">
-            <input id="publisher-key" type="text" minlength="64" maxlength="64" pattern="[0-9a-fA-F]{64}"
-              required spellcheck="false" autocomplete="off" aria-describedby="trust-message">
-            <button type="submit" class="button secondary">Verify publisher</button>
-          </div>
-        </fieldset>
-      </form>
+      <details id="signing-details" class="panel" hidden>
+        <summary id="signing-summary">Publisher details</summary>
+        <form id="trust-form" aria-labelledby="signing-summary">
+          <p id="trust-message"></p>
+          <code id="published-fingerprint" class="fingerprint"></code>
+          <fieldset id="trust-inputs">
+            <label for="publisher-key">Fingerprint from the publisher</label>
+            <div class="source-actions">
+              <input id="publisher-key" type="text" minlength="64" maxlength="64" pattern="[0-9a-fA-F]{64}"
+                required spellcheck="false" autocomplete="off" aria-describedby="trust-message">
+              <button type="submit" class="button secondary">Compare fingerprint</button>
+            </div>
+          </fieldset>
+        </form>
+      </details>
 
       <div class="catalog-layout">
         <section class="panel game-panel" aria-labelledby="game-heading">
-          <h3 id="game-heading">Games and content</h3>
+          <h3 id="game-heading">Games</h3>
           <fieldset id="selection-inputs">
-            <div class="selectors" id="download-selectors">
-              <fieldset>
-                <legend>Game selection</legend>
-                <label class="check"><input type="radio" name="game-mode" value="installed" checked> Games on this PC</label>
+            <fieldset id="download-selectors">
+              <legend>Which games do you want packs for?</legend>
+              <div class="selectors">
+                <label class="check"><input type="radio" name="game-mode" value="installed" checked> Installed Steam games</label>
                 <label class="check"><input type="radio" name="game-mode" value="custom"> Choose games</label>
                 <label class="check"><input type="radio" name="game-mode" value="all"> All games in this datapack</label>
-              </fieldset>
-              <fieldset>
-                <legend>Content</legend>
-                <label class="check"><input id="kind-trainer" type="checkbox" checked> Trainers</label>
-                <label class="check"><input id="kind-map" type="checkbox" checked> Maps</label>
-              </fieldset>
-            </div>
+              </div>
+            </fieldset>
             <p id="selected-count" class="muted" role="status" aria-atomic="true" hidden></p>
             <p id="steam-scan-warning" class="notice muted" hidden>Steam scan was incomplete. Removal suggestions are unavailable.</p>
             <label for="game-filter">Search games</label>
@@ -114,9 +111,10 @@
     </section>
   </main>
 
-  <dialog id="confirm-downloads" aria-labelledby="confirm-heading" aria-describedby="confirm-summary">
+  <dialog id="confirm-downloads" aria-labelledby="confirm-heading" aria-describedby="confirm-summary confirm-source">
     <h2 id="confirm-heading">Confirm changes</h2>
     <p id="confirm-summary"></p>
+    <p id="confirm-source" hidden></p>
     <p id="confirm-removal" class="notice" hidden></p>
     <div class="button-row confirm-buttons">
       <button id="cancel-changes" type="button" class="button secondary" autofocus>Cancel</button>

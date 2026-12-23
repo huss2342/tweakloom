@@ -8,7 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 
-from trainerctl import mod_store  # noqa: E402
+from trainerctl import local_games, mod_store  # noqa: E402
 from trainerctl.mod_store import ModStoreError  # noqa: E402
 
 MAX_SOURCE_PATH = 1024
@@ -24,22 +24,32 @@ def _source(value: str) -> Path:
 
 def run(argv: list[str] | None = None, root: Path = ROOT) -> dict:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('list', 'detect', 'add', 'setup', 'rename', 'remove', 'review',
+    parser.add_argument('command', choices=('add-game', 'list', 'detect', 'add', 'setup', 'rename', 'remove', 'review',
                                             'acknowledge', 'export', 'copy'))
-    parser.add_argument('--title', required=True)
+    parser.add_argument('--title')
     parser.add_argument('--path')
     parser.add_argument('--name')
     parser.add_argument('--expect')
     parser.add_argument('--mod')
     parser.add_argument('--entry')
     args = parser.parse_args(argv)
-    needs = {'list': (), 'detect': ('path',), 'add': ('path', 'name', 'expect'), 'setup': ('entry',),
+    needs = {'add-game': ('name',), 'list': (), 'detect': ('path',), 'add': ('path', 'name', 'expect'), 'setup': ('entry',),
              'rename': ('mod', 'name'), 'remove': ('mod',), 'review': ('mod',),
              'acknowledge': ('mod', 'expect'), 'export': ('mod', 'path'), 'copy': ('mod',)}[args.command]
+    if args.command != 'add-game':
+        needs += ('title',)
     extra = [key for key in ('path', 'name', 'expect', 'mod', 'entry')
              if getattr(args, key) is not None and key not in needs]
+    if args.title is not None and 'title' not in needs:
+        extra.append('title')
     if extra or any(getattr(args, key) is None for key in needs):
         parser.error('wrong options for ' + args.command)
+    if args.command == 'add-game':
+        try:
+            name = local_games.normalized_name(args.name)
+        except ValueError:
+            raise ModStoreError('GAME_NAME_INVALID') from None
+        return {'ok': True, 'id': local_games.add_game(root, name)}
     title = mod_store.check_title(args.title)
     if args.command in ('detect', 'add', 'setup', 'list', 'review', 'acknowledge', 'copy', 'export'):
         mod_store.configure(root)  # Code-first Lua: described by this copy's own host.

@@ -266,8 +266,10 @@ test('a missing artifact explains how to generate it instead of failing', async 
   const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile);
   try {
     await expect(page.locator('h1')).toHaveText('Set up your library');
-    await expect(page.locator('pre')).toContainText('python -m trainerctl dashboard');
+    await expect(page.getByRole('button', { name: 'Start empty' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add a datapack' })).toBeVisible();
     expect(await titleMatches(app, /^Dashboard — /)).toMatch(/no such file|ENOENT/i);
+    await page.getByText('Use an existing library', { exact: true }).click();
     const build = page.getByRole('button', { name: 'Build local library' });
     await build.click();
     await expect(page.getByRole('status')).toContainText('directly in data/library');
@@ -297,7 +299,7 @@ test('first launch opens the offline downloads shell with a blank datapack addre
   const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile, ['--view=my-games']);
   try {
     expect(await page.evaluate(() => 'tweakloomDatapacks' in window)).toBe(false);
-    await page.getByRole('button', { name: 'Get trainers and maps' }).click();
+    await page.getByRole('button', { name: 'Add a datapack' }).click();
     await expect(page).toHaveURL('tweakloom-shell://startup/datapacks.html');
     await expect(page.getByRole('heading', { name: 'Manage downloads' })).toBeVisible();
     await expect(page.getByLabel('Datapack URL')).toHaveValue('');
@@ -309,7 +311,7 @@ test('first launch opens the offline downloads shell with a blank datapack addre
   }
 });
 
-test('the Windows setup startup option opens Manage downloads without a preconfigured source', async () => {
+test('the explicit downloads startup option opens Manage downloads without a preconfigured source', async () => {
   const fixtureRoot = await fixture({ catalog: false, dashboard: false });
   const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile, ['--view=downloads']);
   try {
@@ -377,6 +379,8 @@ test('hardened asar package shows the first-run page with file protocol privileg
       const page = await app.firstWindow();
       await expect(page.locator('h1')).toHaveText('Set up your library');
       // The button is revealed by missing.js through the startup bridge, so both loaded.
+      await expect(page.getByRole('button', { name: 'Start empty' })).toBeVisible();
+      await page.getByText('Use an existing library', { exact: true }).click();
       const build = page.getByRole('button', { name: 'Build local library' });
       await expect(build).toBeVisible();
       await build.click();

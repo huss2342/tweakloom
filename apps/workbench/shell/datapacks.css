@@ -42,13 +42,11 @@ p { margin: var(--tl-space-2) 0 0; }
 .panel > h2, .panel > h3 { margin-bottom: var(--tl-space-4); }
 fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .selectors {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  gap: var(--tl-space-4);
-  padding-bottom: var(--tl-space-4);
-  margin-bottom: var(--tl-space-4);
-  border-bottom: 1px solid var(--tl-line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--tl-space-4);
 }
+#download-selectors { padding-bottom: var(--tl-space-3); }
 label:not(.check), legend {
   display: block;
   font-weight: 600;
@@ -130,7 +128,7 @@ select, input[type="search"] { width: 100%; }
   align-items: start;
   gap: var(--tl-space-4);
 }
-#trust-form { margin-bottom: var(--tl-space-4); }
+#signing-details { margin-block-end: var(--tl-space-4); }
 .fingerprint {
   display: block;
   margin: var(--tl-space-3) 0;
@@ -146,12 +144,12 @@ select, input[type="search"] { width: 100%; }
 .game { padding: var(--tl-space-3) 0; border-block-end: 1px solid var(--tl-line); }
 .game-title { margin: 0; font-weight: 650; }
 .game-meta, .package-summary, .empty-result, .pagination { color: var(--tl-ink-2); font-size: var(--tl-text-sm); }
+.pack-details { margin-top: var(--tl-space-2); font-size: var(--tl-text-sm); }
 .package { margin-top: var(--tl-space-2); padding-left: var(--tl-space-3); border-left: 1px solid var(--tl-line); }
 .package-name { font-weight: 600; overflow-wrap: anywhere; }
-.package .check { min-height: 28px; }
 .package-summary { overflow-wrap: anywhere; }
-.package-options { display: flex; flex-wrap: wrap; gap: 0 var(--tl-space-4); }
-.package-options .check { font-size: var(--tl-text-sm); min-height: 28px; }
+.game-maintenance { display: flex; flex-wrap: wrap; gap: 0 var(--tl-space-4); }
+.game-maintenance .check { font-size: var(--tl-text-sm); min-height: 28px; }
 .pagination { margin-top: var(--tl-space-3); }
 .pagination p { margin: 0; }
 .pagination .button { min-height: 34px; padding-block: var(--tl-space-1); }
@@ -185,6 +183,5 @@ dialog::backdrop { background: rgba(0, 0, 0, .58); }
   .catalog-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 420px) {
-  .selectors { grid-template-columns: minmax(0, 1fr); }
   .source-actions .button { flex: 1 1 80px; }
 }

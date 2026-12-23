@@ -169,6 +169,18 @@ def test_unchanged_inputs_reuse_the_index_and_map_pages_and_rerender_the_library
     assert check(root, refresh) is None  # the receipt still describes the catalog
 
 
+def test_adding_a_local_game_reindexes_an_existing_library(library, capsys):
+    from trainerctl.local_games import add_game
+
+    root, refresh = library
+    full_then_smart_ready(root, refresh, capsys)
+    identifier = add_game(root, 'Fictional Local Game')
+    assert check(root, refresh) is not None
+    assert refresh.main([]) == 0
+    assert identifier in (catalog(root) / 'browser.html').read_text(encoding='utf-8')
+    assert check(root, refresh) is None
+
+
 def table_rows(index):
     connection = sqlite3.connect(f'{index.as_uri()}?mode=ro', uri=True)
     try:
@@ -347,7 +359,7 @@ def test_generator_code_that_cannot_be_analysed_runs_the_full_refresh(library, c
 # added trainers only, so a rebuilt helper is never an index input.
 REVIEWED_INDEX = {
     '__init__.py', '__main__.py', 'catalog_publication.py', 'datapacks.py', 'files.py', 'library_covers.py',
-    'manifests.py', 'mirror_catalog.py', 'mirror_config.py', 'mirror_map_tiles.py',
+    'local_games.py', 'manifests.py', 'mirror_catalog.py', 'mirror_config.py', 'mirror_map_tiles.py',
     'title_identity.py',
     'cli.py:main', 'cli.py:cmd_mirror_index', 'cli.py:_workbench_root', 'cli.py:_mirror_settings',
     'cli.py:_mirror_catalog', 'cli.py:_mirror_build', 'cli.py:build_parser global',

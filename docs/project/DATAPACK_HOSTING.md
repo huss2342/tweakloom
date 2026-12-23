@@ -1,20 +1,15 @@
 # Stage Tweakloom and datapacks for hosting
 
 GitHub Pages presents Tweakloom and points visitors to the Windows and Linux
-downloads in GitHub Releases. The optional signed Windows feed lives on Cloudflare R2 Standard.
-Players enter the feed URL in **View › Manage downloads**, verify the publisher
-fingerprint, and preview the size of the packages they select. The default
-selection matches the Steam games already on that PC.
+downloads in GitHub Releases. The optional Windows datapack lives on Cloudflare
+R2 Standard. Players enter the URL in **View › Manage downloads** any time,
+review the games they want, and see the download size before installing. The
+default selection matches the Steam games already on that PC.
 
 ## Tweakloom public feed
 
-The first release includes the Phasmophobia trainers and maps. Use the
+The public catalog includes Phasmophobia trainers and maps. Use the
 [catalog URL](https://tweakloom-datapacks.pages.dev/catalog.json) in **Manage downloads**.
-On first use, compare the Tweakloom publisher fingerprint below.
-
-```text
-0efd5318b19a1e62f699691267277c0a575e27ef16d904f1d3e06fb19fd0e7cd
-```
 
 ## Stage the GitHub Pages website
 
@@ -34,9 +29,11 @@ a new release updates the download links. [GitHub Pages publishing settings](htt
 ## Make your own datapack link
 
 The catalog is the HTTPS link players paste into **Manage downloads**. Each
-catalog can serve one or more games. Share its public signing fingerprint with
-players through the same trusted place where you share the link. The fingerprint
-lets players check which publisher signed the catalog.
+catalog can serve one or more games. Tweakloom checks the catalog signature and
+remembers the signing key after the first confirmed install. Players who want
+to compare the signing key can use the optional publisher verification details.
+Keep the same key for future updates. If you rotate it, publish the new key's
+fingerprint through a trusted channel so returning players can verify the change.
 
 ### Build a fictional feed locally
 
@@ -108,13 +105,25 @@ actual ZIP byte count so users can review their download size before installing.
    `https://your-project.pages.dev/catalog.json`.
    [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)
    · [R2 bindings](https://developers.cloudflare.com/pages/functions/bindings/#r2-buckets)
-3. Fetch the link in **Manage downloads**, confirm the fingerprint, and try one
-   pack. For each update, increase the catalog revision and the versions of
+3. Fetch the link in **Manage downloads**, review the contents for one game,
+   and try installing it. For each update, increase the catalog revision and the versions of
    changed packages. Keep older archives available for catalogs that players
    already reviewed.
 
 R2 Standard currently includes monthly allowances for storage and requests and
 free internet egress. [Cloudflare R2 pricing](https://developers.cloudflare.com/r2/pricing/)
+
+### Other hosting options
+
+Any public HTTPS host that serves the signed catalog and archives directly can
+serve a datapack. GitHub Releases is a candidate for a larger catalog and
+documents up to 1,000 assets per release, each under 2 GiB. The in-app downloader
+would need a GitHub-specific transport for the asset links. [GitHub release quotas](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
+
+A torrent can mirror the same archives with a separate client. A complete copy
+must stay available from one or more seeders, and new archive bytes need new
+torrent metadata. **Manage downloads** uses HTTPS catalog URLs for selective
+installs and Sync. [BitTorrent specification](https://www.bittorrent.org/beps/bep_0003.html)
 
 ### Publish after an owner sync
 
@@ -157,8 +166,7 @@ usable and can be retried on the next sync.
 
 Anyone with a link to a released file can read that file. The Pages gateway
 only serves catalog and archive paths. It uses an R2 binding to access the
-private bucket. The publisher label and signing fingerprint are public project
-identifiers. Keep raw game folders, personal settings, upload credentials, and
+private bucket. The publisher label is public. Keep raw game folders, personal settings, upload credentials, and
 the private signing key local. Tweakloom currently expects a direct HTTPS link
 that requires no account or password.
 
@@ -188,7 +196,7 @@ $verifiedHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 python tools/setup_windows.py $zip $setup --sha256 $verifiedHash
 ```
 
-The setup EXE installs into a new folder and opens **Manage downloads**.
+The setup EXE installs into a new folder and opens Tweakloom.
 For the portable ZIP, users extract the whole archive and launch `Tweakloom.exe`.
 Attach both Windows downloads and their checksums. Each asset must be under 2 GiB.
 [GitHub release storage limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)

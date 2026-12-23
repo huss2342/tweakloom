@@ -46,15 +46,32 @@ def managed_root(project):
     return Path(project) / "data/library/_datapacks"
 
 
+def source_pins(state):
+    if "pins" in state:
+        return state["pins"]
+    # Older receipt files implicitly associated a key with its latest URL.
+    # Retain ambiguous legacy bindings until the user confirms the right key.
+    pins = {}
+    for fingerprint, source in state["sources"].items():
+        pins.setdefault(source["url"], []).append(fingerprint)
+    return pins
+
+
 def state_at(root):
     try:
         raw = text_file(root / "installed.json", STATE_LIMIT)
     except FileNotFoundError:
         return {"schema": 1, "sources": {}}
     state = json.loads(raw)
-    if (not isinstance(state, dict) or set(state) != {"schema", "sources"} or state["schema"] != 1
-            or not isinstance(state["sources"], dict) or len(state["sources"]) > 64):
+    if (not isinstance(state, dict) or set(state) - {"schema", "sources", "pins"} or state.get("schema") != 1
+            or not isinstance(state.get("sources"), dict) or len(state["sources"]) > 64):
         raise ValueError("Invalid datapack state")
+    pins = state.get("pins", {})
+    if (not isinstance(pins, dict) or len(pins) > 64 or any(
+            not isinstance(keys, list) or not 1 <= len(keys) <= 64
+            or any(not hex_id(key) or key not in state["sources"] for key in keys)
+            for keys in pins.values())):
+        raise ValueError("Invalid datapack key bindings")
     objects = set()
     for fingerprint, source in state["sources"].items():
         if (not hex_id(fingerprint) or not isinstance(source, dict)

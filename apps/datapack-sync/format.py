@@ -151,7 +151,7 @@ def sign_catalog(payload: dict, key: Ed25519PrivateKey) -> bytes:
 
 
 def verify_catalog(raw: bytes) -> dict:
-    """Verify the envelope; caller still checks the independently trusted fingerprint."""
+    """Verify the signed envelope and return the key identity for caller policy."""
     envelope = _load_canonical(raw, MAX_CATALOG_BYTES)
     if (not _shape(envelope, {"schema", "catalog", "public_key", "signature"})
             or not _number(envelope["schema"], 1, 1)

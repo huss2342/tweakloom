@@ -171,7 +171,7 @@ async function openLibraryFolder() {
   }
 }
 
-async function refreshLocalLibrary(openMyGames = false) {
+async function refreshLocalLibrary(openMyGames = false, { localOnly = false, gameName = null } = {}) {
   if (libraryRefreshInProgress || datapacks?.applying()) return 'busy';
   libraryRefreshInProgress = true;
   const window = mainWindow;
@@ -185,9 +185,14 @@ async function refreshLocalLibrary(openMyGames = false) {
   item.enabled = false;
   try {
     const tool = createCatalogTool(path.dirname(workbenchRoot));
-    const result = await tool('refresh_library.py', ['--json'], { timeout: 15 * 60 * 1000 });
+    if (gameName !== null) {
+      const game = await tool('mod_store.py', ['add-game', `--name=${gameName}`]);
+      if (game?.ok !== true) return game?.code === 'GAME_NAME_INVALID' ? 'name-invalid' : 'game-failed';
+    }
+    const args = localOnly ? ['--json', '--local-only'] : ['--json'];
+    const result = await tool('refresh_library.py', args, { timeout: 15 * 60 * 1000 });
     if (result?.ok !== true) return result?.code === 'REFRESH_PARTIAL' ? 'partial'
-      : result?.code === 'SYNC_ACTIVE' ? 'sync-active' : 'failed';
+      : result?.code === 'SYNC_ACTIVE' ? 'sync-active' : gameName !== null ? 'partial' : 'failed';
     try {
       const outcome = await enqueueNavigation(() => {
         if (!isCurrent() || (openMyGames && current !== before)) return 'superseded';
@@ -595,6 +600,8 @@ async function start() {
     fromSetup(event, args) ? openLibraryFolder() : false);
   ipcMain.handle('tweakloom:startup:open-downloads', (event, ...args) =>
     fromSetup(event, args) ? requestNavigation(showDatapacks) : false);
+  ipcMain.handle('tweakloom:startup:start-empty', (event, ...args) =>
+    fromSetup(event, args) ? refreshLocalLibrary(true, { localOnly: true }) : 'failed');
   ipcMain.handle('tweakloom:startup:refresh-library', async (event, ...args) => {
     if (!fromSetup(event, args)) return 'failed';
     const result = await refreshLocalLibrary(true);
@@ -701,8 +708,17 @@ async function start() {
   const projectRoot = path.dirname(workbenchRoot);
   const catalogTool = createCatalogTool(projectRoot);
   // The generated library page, as the library channels validate it.
-  const libraryBrowser = catalogGuard({ root: workbenchRoot, getWindow: () => mainWindow,
-    getCurrentFile: () => current?.file }).browser;
+  const libraryPage = catalogGuard({ root: workbenchRoot, getWindow: () => mainWindow,
+    getCurrentFile: () => current?.file });
+  const libraryBrowser = libraryPage.browser;
+  ipcMain.handle('tweakloom:library:add-game', async (event, name, ...args) => {
+    if (args.length || !libraryPage.allowed(event) || typeof name !== 'string' ||
+        !name.trim() || Buffer.byteLength(name) > 400 || /[\p{C}\p{Zl}\p{Zp}]/u.test(name)) return 'name-invalid';
+    try { if (await policy.viewFile(workbenchRoot, 'catalog') !== libraryBrowser) return 'game-failed'; }
+    catch { return 'game-failed'; }
+    if (!libraryPage.allowed(event)) return 'game-failed';
+    return refreshLocalLibrary(false, { gameName: name });
+  });
   controlsIpc = installControlsIpc({
     ipcMain, root: workbenchRoot, getMainWindow: () => mainWindow,
     getCurrentFile: () => current?.file, getOverlayWindow: () => controlsOverlay.getWindow(),

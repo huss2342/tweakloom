@@ -11,7 +11,7 @@ See the [staging guide](DATAPACK_HOSTING.md) for both desktop downloads and the 
 | Project website | GitHub Pages | Product overview, fictional screenshot, setup guidance, and links to the latest Windows and Linux builds. |
 | Tweakloom for Windows | [GitHub Releases](https://github.com/huss2342/tweakloom/releases) | An app-only setup executable named `Tweakloom-Setup-windows-x64.exe` and a portable `Tweakloom-windows-x64.zip`, with the runtime and dependency notices. Check each against [GitHub's 2 GiB limit per asset](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). |
 | Tweakloom for Linux | GitHub Releases | `Tweakloom-linux-x64.tar.gz` includes the portable Linux app. Players create game entries, import their own mods, and can start compatible Linux x64 tools. |
-| Optional datapack | Private Cloudflare R2 Standard bucket with a public Cloudflare Pages download gateway | One signed catalog, immutable trainer and map archives, and a published catalog URL and signing key fingerprint. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) includes a 10 GB-month Standard storage allowance and free egress. |
+| Optional datapack | Private Cloudflare R2 Standard bucket with a public Cloudflare Pages download gateway | One public catalog URL and immutable trainer and map archives. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) includes a 10 GB-month Standard storage allowance and free egress. |
 
 Publish trainer and map exports with redistribution permission. The source
 folders `data/library/` and `Trainers/`, the owner's settings, and harvest
@@ -41,19 +41,20 @@ its private keys and credentials are outside the player installation.
 
 ## Player flow
 
-1. The Windows setup executable opens **Manage downloads** after installation.
-   In the app, choose **Get trainers and maps** on first launch or **View › Manage
-   downloads**. **Open library folder** and **+ Add trainer** remain available for
-   offline setup.
+1. Open Tweakloom after installing. Start with an empty library to add your
+   own games and trainers, use a local library, or choose **Add a datapack**.
+   **View › Manage downloads** is available any time.
 2. The player enters a **Datapack URL**, such as
-   `https://packs.example.com/catalog.json`, then clicks **Fetch catalog**.
-   A fetch reads catalog metadata only. It shows the publisher and verifies the
-   source before a player can install from it.
-3. **Games on this PC** selects the available trainers and maps for detected
-   Steam games. Players can uncheck an entire game or an individual pack. Use
-   **Choose games** to browse and select other titles or **All games in this
-   datapack** to start with the entire catalog selected.
-4. Preview lists game, content type, version, download size, and disk space.
+   `https://packs.example.com/catalog.json`, then clicks **Browse datapack**.
+   A fetch reads catalog metadata only. Tweakloom verifies the catalog
+   signature and shows the publisher. Manual key comparison is optional on
+   first use of a new URL.
+3. **Installed Steam games** selects the available trainers and maps for detected
+   Steam games. Players can uncheck games. Use **Choose games** to browse and
+   select other titles or **All games in this datapack** to start with the
+   entire catalog selected.
+4. Expand a game to read its trainers' and maps' names, versions and sizes.
+   The preview shows total download size and disk space for the game selection.
    Totals cover the selected packages that need downloading. **Install selected**
    requires confirmation of the total, fetches the selected files,
    verifies them, and refreshes the local library once. Players start trainers
@@ -64,7 +65,7 @@ its private keys and credentials are outside the player installation.
    differ from the receipt, it previews the change and preserves those bytes
    before publishing a clean replacement. Games no longer detected are removal suggestions.
    The player can keep content after uninstalling a game or confirm removal of
-   specific managed packages. A failed or partial scan produces no removal
+   that game's managed packs. A failed or partial scan produces no removal
    suggestions. **Manage installed packs offline** lets players remove managed
    packs or retry an interrupted library refresh if the source is unavailable.
 
@@ -73,9 +74,9 @@ its private keys and credentials are outside the player installation.
 - **Catalog.** Versioned signed bytes list the publisher, game names and Steam
   App IDs, stable game and package IDs, content type, package version,
   compressed and expanded byte counts, SHA-256, and a relative download path.
-  The same source and version may never change bytes. Use a separately
-  authenticated key fingerprint for a new source and require explicit review
-  of key changes.
+  The same source and version may never change bytes. The first confirmed
+  install remembers the signing key for the URL. A change to that key requires
+  explicit verification against the publisher's current key.
 - **Downloader.** Network code lives in the separate companion. Desktop only
   starts the known local executable on request. Allow public HTTPS, same-origin
   package paths, and no redirects in the first version. Reject credentials and

@@ -4,6 +4,7 @@ const bridge = window.tweakloomDatapacks;
 const byId = id => document.getElementById(id);
 const url = byId('datapack-url');
 const key = byId('publisher-key');
+const signingDetails = byId('signing-details');
 const sourceList = byId('saved-source');
 const catalogView = byId('catalog');
 const gameList = byId('games');
@@ -13,21 +14,20 @@ const error = byId('sync-error');
 const resultView = byId('sync-result');
 const confirmDialog = byId('confirm-downloads');
 const applyButton = byId('apply-changes');
-const kindInputs = { trainer: byId('kind-trainer'), map: byId('kind-map') };
 const modeInputs = [...document.querySelectorAll('input[name="game-mode"]')];
 const selectedCount = byId('selected-count');
 const chosenGames = new Set();
-const excludedGames = new Set();
-const excludedPackages = new Set();
-const repairs = new Set();
-const removals = new Set();
-const downloadControls = [];
+const excludedGames = { installed: new Set(), all: new Set() };
+const repairGames = new Set();
+const removeGames = new Set();
+const expandedGames = new Set();
 const DOWNLOADABLE = new Set(['available', 'update', 'missing']);
 const PAGE_SIZE = 30;
 
 let busy = false;
 let sources = [];
 let currentUrl = '';
+let comparedFingerprint = '';
 let offlineSource = null;
 let catalog = null;
 let games = [];
@@ -42,8 +42,8 @@ const MESSAGE = {
   CATALOG_UNAVAILABLE: 'The catalog could not be reached. Check the address and try again.',
   CATALOG_INVALID: 'The catalog could not be verified.',
   CATALOG_ROLLBACK: 'The source offered an older version of the catalog. Current downloads are unchanged.',
-  KEY_MISMATCH: 'The fingerprint does not match this catalog. Fetch the catalog again and check it with the publisher.',
-  TRUST_REQUIRED: 'Verify the publisher’s signing fingerprint before installing.',
+  KEY_MISMATCH: 'The fingerprint does not match this catalog. Check it with the publisher or browse the datapack again.',
+  TRUST_REQUIRED: 'The source’s signing key changed. Compare the new fingerprint before applying changes.',
   PREVIEW_CHANGED: 'The catalog or local library changed. Review the new totals before applying.',
   LIBRARY_BUSY: 'The local library is being refreshed. Try again when it finishes.',
   DISK_SPACE: 'There is not enough free space for these changes.',
@@ -97,34 +97,34 @@ function packageName(item) {
 
 function gameSelected(game, selection) {
   if (selection === 'custom') return chosenGames.has(game.id);
-  return (selection === 'all' || game.matched) && !excludedGames.has(game.id);
-}
-
-function canChoosePackage(item, game, selection) {
-  return DOWNLOADABLE.has(item.status) && gameSelected(game, selection) &&
-    (selection !== 'installed' || item.matched) && kindInputs[item.kind]?.checked &&
-    !removals.has(item.id) && !repairs.has(item.id);
+  return (selection === 'all' || game.matched) && !excludedGames[selection].has(game.id);
 }
 
 function packageSelected(item, game, selection) {
-  return repairs.has(item.id) || (canChoosePackage(item, game, selection) && !excludedPackages.has(item.id));
+  return !removeGames.has(game.id) && (
+    (repairGames.has(game.id) && item.managed && item.status !== 'unavailable') ||
+    (DOWNLOADABLE.has(item.status) && gameSelected(game, selection) && (selection !== 'installed' || item.matched))
+  );
 }
 
 function updateDownloadChoices() {
   selectedCount.hidden = !catalog || Boolean(offlineSource);
   if (selectedCount.hidden) return;
   const selection = mode();
-  for (const update of downloadControls) update(selection);
   let gameCount = 0;
   let packageCount = 0;
+  let totalBytes = 0;
   for (const game of games) {
-    const count = game.packages.filter(item => packageSelected(item, game, selection)).length;
-    if (count) gameCount++;
-    packageCount += count;
+    const packages = game.packages.filter(item => packageSelected(item, game, selection));
+    if (packages.length) gameCount++;
+    packageCount += packages.length;
+    for (const item of packages) totalBytes += item.bytes;
   }
   const gameLabel = gameCount === 1 ? 'game' : 'games';
   const packageLabel = packageCount === 1 ? 'pack' : 'packs';
-  selectedCount.textContent = `${gameCount.toLocaleString()} ${gameLabel} · ${packageCount.toLocaleString()} ${packageLabel} selected`;
+  selectedCount.textContent = packageCount
+    ? `${gameCount.toLocaleString()} ${gameLabel} · ${packageCount.toLocaleString()} ${packageLabel} to download · ${bytes(totalBytes)}`
+    : 'No downloads needed for this selection.';
 }
 
 function showError(code) {
@@ -138,9 +138,14 @@ function clearError() {
   error.textContent = '';
 }
 
+function verificationRequired(reply) {
+  return reply?.verification_required === true || (reply?.key_changed === true && reply.trusted !== true);
+}
+
 function updateApply() {
-  applyButton.disabled = busy || reviewed?.reply.trusted !== true || !reviewed.reply.token ||
-    (!reviewed.reply.actions.length && !reviewed.reply.refresh_pending);
+  const reply = reviewed?.reply;
+  applyButton.disabled = busy || !reply?.token || verificationRequired(reply) ||
+    (!reply.actions.length && !reply.refresh_pending);
 }
 
 function setBusy(value) {
@@ -159,7 +164,7 @@ async function call(request) {
 function renderReview() {
   const reply = reviewed?.reply;
   byId('review-note').textContent = !reply ? 'Review your current selection before applying changes.'
-    : !reply.trusted ? 'Verify the publisher before applying changes.'
+    : verificationRequired(reply) ? 'Compare the new signing fingerprint before applying changes.'
     : reply.refresh_pending ? 'The local library still needs to finish refreshing.'
     : reply.actions.length ? '' : 'No changes for this selection.';
   byId('change-totals').hidden = !reply;
@@ -211,55 +216,50 @@ function packageRow(item, game, suggested) {
   const kind = KIND[item.kind] ?? 'Content';
   const details = [kind, `v${item.version}`, PACKAGE_STATUS[item.status] ?? 'Unknown'];
   if (item.status !== 'unavailable') details.push(`${bytes(item.bytes)} download`);
+  if (game.matched && item.kind === 'trainer' && !item.matched) details.push('For another Steam app');
   if (suggested.has(item.id)) details.push('Remove suggested');
-  if (!offlineSource && DOWNLOADABLE.has(item.status)) {
-    const download = checkLabel(name, false, checked => {
-      toggleValue(excludedPackages, item.id, !checked);
-      selectionChanged();
-    });
-    download.wrapper.classList.add('package-name');
-    download.input.setAttribute('aria-label', `Download ${name} for ${game.title}`);
-    downloadControls.push(selection => {
-      download.input.checked = packageSelected(item, game, selection);
-      download.input.disabled = !canChoosePackage(item, game, selection);
-    });
-    row.append(download.wrapper);
-  } else row.append(element('div', name, 'package-name'));
+  row.append(element('div', name, 'package-name'));
   row.append(element('div', details.join(' · '), 'package-summary'));
-  if (!item.managed) return row;
+  return row;
+}
 
-  const choices = element('div', undefined, 'package-options');
-  const remove = checkLabel(`Remove ${kind.toLowerCase()}`, removals.has(item.id), checked => {
-    toggleValue(removals, item.id, checked);
-    if (checked && repair) {
-      repairs.delete(item.id);
-      repair.input.checked = false;
+function gameMaintenance(game, selection, download) {
+  const choices = element('div', undefined, 'game-maintenance');
+  const updateSelection = () => {
+    if (download) {
+      download.disabled = removeGames.has(game.id);
+      download.checked = !download.disabled && gameSelected(game, selection);
     }
     selectionChanged();
+  };
+  const remove = checkLabel('Remove installed packs', removeGames.has(game.id), checked => {
+    toggleValue(removeGames, game.id, checked);
+    if (checked && repair) {
+      repairGames.delete(game.id);
+      repair.input.checked = false;
+    }
+    updateSelection();
   });
-  const repair = item.status === 'unavailable' ? null : checkLabel(`Reinstall ${kind.toLowerCase()}`,
-    repairs.has(item.id), checked => {
-      toggleValue(repairs, item.id, checked);
+  const canRepair = !offlineSource && game.packages.some(item => item.managed && item.status !== 'unavailable');
+  const repair = canRepair ? checkLabel('Reinstall installed packs', repairGames.has(game.id), checked => {
+      toggleValue(repairGames, game.id, checked);
       if (checked) {
-        removals.delete(item.id);
+        removeGames.delete(game.id);
         remove.input.checked = false;
       }
-      selectionChanged();
-    });
-  const packageLabel = `${name} for ${game.title}`;
-  remove.input.setAttribute('aria-label', `Remove ${packageLabel}`);
+      updateSelection();
+    }) : null;
+  remove.input.setAttribute('aria-label', `Remove installed packs for ${game.title}`);
   if (repair) {
-    repair.input.setAttribute('aria-label', `Reinstall ${packageLabel}`);
+    repair.input.setAttribute('aria-label', `Reinstall installed packs for ${game.title}`);
     choices.append(repair.wrapper);
   }
   choices.append(remove.wrapper);
-  row.append(choices);
-  return row;
+  return choices;
 }
 
 function renderGames() {
   if (!catalog) return;
-  downloadControls.length = 0;
   const query = filter.value.trim().toLocaleLowerCase();
   const selection = mode();
   const relevant = selection === 'installed' ? games.filter(game => game.matched || game.managed) : games;
@@ -273,25 +273,39 @@ function renderGames() {
   const rows = slice.map(game => {
     const row = element('li', undefined, 'game');
     const title = element('div', undefined, 'game-title');
+    let download = null;
     if (!offlineSource && (selection !== 'installed' || game.matched) &&
         game.packages.some(item => item.status !== 'unavailable')) {
-      const option = checkLabel(game.title, gameSelected(game, selection), checked => {
+      const removing = removeGames.has(game.id);
+      const option = checkLabel(game.title, !removing && gameSelected(game, selection), checked => {
         if (selection === 'custom') toggleValue(chosenGames, game.id, checked);
-        else toggleValue(excludedGames, game.id, !checked);
+        else toggleValue(excludedGames[selection], game.id, !checked);
         selectionChanged();
       });
+      download = option.input;
+      download.disabled = removing;
       title.append(option.wrapper);
     } else title.textContent = game.title;
     row.append(title);
-    if (game.matched) row.append(element('span', 'Installed on this PC', 'game-meta'));
+    if (game.matched) row.append(element('span', 'Installed through Steam', 'game-meta'));
+    const details = element('details', undefined, 'pack-details');
+    const count = game.packages.length;
+    const summary = element('summary', `${count.toLocaleString()} ${count === 1 ? 'pack' : 'packs'}`);
+    summary.setAttribute('aria-label', `${summary.textContent} for ${game.title}`);
     const packages = element('ul', undefined, 'packages');
     for (const item of game.packages) packages.append(packageRow(item, game, suggestions));
-    row.append(packages);
+    details.open = expandedGames.has(game.id);
+    details.addEventListener('toggle', () => {
+      if (gameList.contains(details)) toggleValue(expandedGames, game.id, details.open);
+    });
+    details.append(summary, packages);
+    row.append(details);
+    if (game.managed) row.append(gameMaintenance(game, selection, download));
     return row;
   });
   if (!rows.length) {
     const message = query ? 'No games match this search.' : relevant === games ? 'This catalog has no games.'
-      : 'No games on this PC match this catalog. Select Choose games to browse it.';
+      : 'No installed Steam games match this catalog. Select Choose games to browse it.';
     rows.push(element('li', message, 'empty-result'));
   }
   gameList.replaceChildren(...rows);
@@ -319,11 +333,16 @@ function showCatalog(reply) {
     game.packages.push(item);
   }
   games = [...grouped.values()];
-  byId('publisher').textContent = reply.trusted ? `${reply.publisher} · Verified publisher` : reply.publisher;
-  byId('trust-form').hidden = reply.trusted;
-  byId('trust-message').textContent = reply.key_changed
+  byId('publisher').textContent = reply.publisher;
+  const checkRequired = verificationRequired(reply);
+  signingDetails.hidden = Boolean(offlineSource);
+  if (checkRequired) signingDetails.open = true;
+  byId('signing-summary').textContent = checkRequired
+    ? 'Compare the new signing fingerprint' : 'Publisher details';
+  byId('trust-message').textContent = checkRequired
     ? 'This source’s signing key changed. Get the new fingerprint directly from the publisher before continuing.'
-    : 'Get the signing fingerprint directly from the publisher and compare it with this catalog.';
+    : comparedFingerprint === reply.fingerprint ? 'The fingerprint you compared matches this catalog.'
+    : 'You can compare this catalog’s signing fingerprint with one you got directly from the publisher.';
   byId('published-fingerprint').textContent = reply.fingerprint;
   byId('steam-scan-warning').hidden = Boolean(offlineSource) || reply.scan_complete;
   byId('download-selectors').hidden = Boolean(offlineSource);
@@ -333,11 +352,11 @@ function showCatalog(reply) {
 }
 
 function resetChoices() {
-  repairs.clear();
-  removals.clear();
+  repairGames.clear();
+  removeGames.clear();
   chosenGames.clear();
-  excludedGames.clear();
-  excludedPackages.clear();
+  excludedGames.installed.clear();
+  excludedGames.all.clear();
   customInitialized = mode() === 'custom';
 }
 
@@ -349,38 +368,47 @@ function resetSource() {
   catalogView.hidden = true;
   resultView.hidden = true;
   key.value = '';
+  comparedFingerprint = '';
+  signingDetails.open = false;
+  expandedGames.clear();
   filter.value = '';
   page = 0;
   previousMode = 'installed';
   for (const input of modeInputs) input.checked = input.value === 'installed';
   resetChoices();
-  kindInputs.trainer.checked = true;
-  kindInputs.map.checked = true;
   clearError();
   status.textContent = '';
 }
 
-function previewRequest(verify, refreshCatalog) {
+function managedPackageIds(gameIds, includeUnavailable) {
+  return games.filter(game => gameIds.has(game.id)).flatMap(game =>
+    game.packages.filter(item => item.managed && (includeUnavailable || item.status !== 'unavailable'))
+      .map(item => item.id));
+}
+
+function previewRequest(verify, refreshCatalog, fingerprint) {
+  const removals = refreshCatalog ? [] : managedPackageIds(removeGames, true);
   if (offlineSource) {
     return { operation: 'preview', offline: true, url: offlineSource.url, fingerprint: offlineSource.fingerprint,
-      removals: [...removals], verify: true };
+      removals, verify: true };
   }
   const selection = mode();
+  const excluded = refreshCatalog ? [] : [...new Set([...(excludedGames[selection] ?? []), ...removeGames])];
   return {
-    operation: 'preview', url: url.value.trim(), fingerprint: refreshCatalog ? '' : key.value.trim().toLowerCase(),
+    operation: 'preview', url: url.value.trim(), fingerprint: refreshCatalog ? '' : fingerprint,
     mode: selection, selected: !refreshCatalog && selection === 'custom' ? [...chosenGames] : [],
-    kinds: Object.keys(kindInputs).filter(kind => kindInputs[kind].checked),
-    excluded_games: !refreshCatalog && selection !== 'custom' ? [...excludedGames] : [],
-    excluded_packages: refreshCatalog ? [] : [...excludedPackages],
-    repairs: refreshCatalog ? [] : [...repairs], removals: refreshCatalog ? [] : [...removals], verify,
+    kinds: ['trainer', 'map'],
+    excluded_games: excluded,
+    repairs: refreshCatalog ? [] : managedPackageIds(repairGames, false), removals, verify,
   };
 }
 
-async function requestPreview(trigger, { verify = false, openCatalog = false, refreshCatalog = false } = {}) {
+async function requestPreview(trigger, { verify = false, openCatalog = false, refreshCatalog = false,
+  compareFingerprint } = {}) {
   if (busy || (!offlineSource && !byId('source-form').reportValidity())) return;
   clearError();
   selectionChanged();
-  const request = previewRequest(verify, refreshCatalog);
+  const request = previewRequest(verify, refreshCatalog, compareFingerprint ?? comparedFingerprint);
   setBusy(true);
   status.textContent = verify ? 'Checking installed games and managed files…' : 'Reading the catalog…';
   const reply = await call(request);
@@ -393,24 +421,35 @@ async function requestPreview(trigger, { verify = false, openCatalog = false, re
   if (refreshCatalog) {
     // The publisher may have withdrawn a pack or rotated its key. Keep the old choices until the fetch succeeds.
     key.value = '';
+    signingDetails.open = false;
     resetChoices();
   }
+  comparedFingerprint = request.offline ? '' : request.fingerprint;
   currentUrl = request.url;
   reviewed = { request, reply };
   showCatalog(reply);
   status.textContent = offlineSource ? 'Installed packs ready to review.'
-    : verify ? 'Sync preview ready.' : 'Catalog preview ready.';
-  if (openCatalog) byId('catalog-heading').focus();
+    : compareFingerprint ? 'The signing fingerprint matches.' : verify ? 'Sync preview ready.' : 'Catalog preview ready.';
+  if (verificationRequired(reply) || compareFingerprint) byId('signing-summary').focus();
+  else if (openCatalog) byId('catalog-heading').focus();
   else (applyButton.disabled ? byId('review-heading') : applyButton).focus();
 }
 
 async function showSources() {
   const reply = await call({ operation: 'sources' });
   if (!reply?.ok || !Array.isArray(reply.sources)) return;
-  sources = reply.sources.filter(source => typeof source?.url === 'string' && typeof source.publisher === 'string' &&
-    typeof source.fingerprint === 'string');
+  sources = reply.sources.filter(source => typeof source?.url === 'string' && URL.canParse(source.url) &&
+    typeof source.publisher === 'string' && typeof source.fingerprint === 'string');
+  const counts = new Map();
+  for (const source of sources) counts.set(source.url, (counts.get(source.url) ?? 0) + 1);
   const options = sources.map((source, index) => {
-    const option = element('option', `${source.publisher} · ${source.fingerprint.slice(0, 8)}`);
+    const address = new URL(source.url);
+    let label = `${source.publisher} · ${address.host}${address.pathname}`;
+    if (counts.get(source.url) > 1 && typeof source.active === 'boolean') {
+      const title = source.active ? 'current signing key' : 'previous signing key';
+      label += ` · ${title}`;
+    }
+    const option = element('option', label);
     option.value = String(index);
     return option;
   });
@@ -437,16 +476,22 @@ async function apply() {
   setBusy(false);
   if (!outcome?.ok) {
     showError(outcome?.code);
-    if (outcome?.code === 'PREVIEW_CHANGED') {
+    const signingKeyChanged = outcome?.code === 'TRUST_REQUIRED' || outcome?.code === 'KEY_MISMATCH';
+    if (signingKeyChanged) {
+      key.value = '';
+      comparedFingerprint = '';
+    }
+    if (outcome?.code === 'PREVIEW_CHANGED' || signingKeyChanged) {
       selectionChanged();
       byId('review-changes').focus();
     } else applyButton.focus();
     return;
   }
   selectionChanged();
-  repairs.clear();
-  removals.clear();
+  repairGames.clear();
+  removeGames.clear();
   key.value = '';
+  comparedFingerprint = '';
   catalog = null;
   catalogView.hidden = true;
   status.textContent = '';
@@ -470,6 +515,9 @@ function confirmApply() {
   byId('confirm-summary').textContent = plan.actions.length
     ? `${changeCount(plan.actions.length)} · ${bytes(plan.download_bytes)} download · ${bytes(plan.disk_bytes)} disk space.`
     : 'Refresh the local library using the files already on this PC.';
+  const sourceNote = byId('confirm-source');
+  sourceNote.hidden = Boolean(offlineSource) || plan.trusted;
+  sourceNote.textContent = sourceNote.hidden ? '' : 'Tweakloom will remember this source’s signing key for later updates.';
   byId('confirm-removal').hidden = removalCount === 0;
   byId('confirm-removal').textContent = `Remove ${removalCount.toLocaleString()} selected managed packs. Personal trainers stay in place.`;
   confirmDialog.returnValue = '';
@@ -494,7 +542,7 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
   });
   byId('trust-form').addEventListener('submit', event => {
     event.preventDefault();
-    void requestPreview(event.submitter);
+    void requestPreview(event.submitter, { compareFingerprint: key.value.trim().toLowerCase() });
   });
   url.addEventListener('input', () => {
     sourceList.value = '';
@@ -516,7 +564,6 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
     url.value = entry.url;
     void requestPreview(event.currentTarget, { openCatalog: true });
   });
-  key.addEventListener('input', selectionChanged);
   for (const input of modeInputs) input.addEventListener('change', () => {
     if (mode() === 'custom' && !customInitialized) {
       for (const game of games) {
@@ -529,7 +576,6 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
     renderGames();
     selectionChanged();
   });
-  for (const input of Object.values(kindInputs)) input.addEventListener('change', selectionChanged);
   filter.addEventListener('input', () => {
     page = 0;
     renderGames();

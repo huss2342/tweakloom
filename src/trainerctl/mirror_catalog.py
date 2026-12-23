@@ -28,6 +28,7 @@ from .catalog_publication import (INDEX_NAME, MANIFEST_NAME, CatalogPublication,
                                   CatalogPublicationError, sha256_file)
 from .datapacks import MAP_JSON_MAX_BYTES, STEAM_VARIANT_PREFIX, installed_packs, steam_variant_id
 from .files import reject_link, require_plain_path
+from .local_games import GAME_FILE as LOCAL_GAME_FILE, GAMES_DIR as LOCAL_GAMES_DIR, read_games
 from .mirror_map_tiles import effective_tile_source
 from .title_identity import (IDENTITY_REPAIR, IDENTITY_VERSION, REFERENCE_ID,
                              TitleIdentities, TitleIdentityError, identity_path)
@@ -35,7 +36,7 @@ from .title_identity import (IDENTITY_REPAIR, IDENTITY_VERSION, REFERENCE_ID,
 CATALOG_DIRNAME = "mirror-catalog"
 BROWSER_NAME = "browser.html"
 MAPS_DIRNAME = "maps"
-from .library_layout import GAME_RECORD, RAW_CATALOG_PATH  # noqa: E402,F401 (re-exported)
+from .library_layout import DATAPACK_DIR, GAME_RECORD, RAW_CATALOG_PATH, SYNC_GUARD  # noqa: E402,F401 (re-exported)
 CATALOG_SCHEMA_VERSION = 3
 
 # Genre id -> display name, so views can label a genre instead of showing "7".
@@ -360,6 +361,32 @@ def library_available(path: Path) -> bool:
     if not path.is_dir():
         raise MirrorError(f"mirror root must be a directory: {path}")
     return True
+
+
+def library_has_inputs(path: Path) -> bool:
+    """An empty folder opened in Explorer is still an empty workspace."""
+    if not library_available(path):
+        return False
+    for entry in path.iterdir():
+        if entry.name == '_meta' and library_available(entry):
+            for item in entry.iterdir():
+                if item.name != Path(SYNC_GUARD).name:
+                    return True
+                require_plain_path(item)
+                if not item.is_file():
+                    return True
+        elif entry.name == DATAPACK_DIR and library_available(entry):
+            for item in entry.iterdir():
+                if item.name in ('staging', 'objects', 'retired') and library_available(item):
+                    continue
+                if item.name == 'refresh-pending.json':
+                    require_plain_path(item)
+                    if item.is_file():
+                        continue
+                return True
+        else:
+            return True
+    return False
 
 
 def default_catalog_dir(root: Path) -> Path:
@@ -702,8 +729,12 @@ class MirrorCatalog:
         reject_link(path)
 
     def _require_absent_library(self) -> None:
-        if library_available(self.mirror_root):
-            raise MirrorError(f"local-only refresh requires an absent library: {self.mirror_root}")
+        try:
+            present = library_has_inputs(self.mirror_root)
+        except (OSError, ValueError) as exc:
+            raise MirrorError('Cannot verify local library storage.') from exc
+        if present:
+            raise MirrorError(f"local-only refresh requires an empty or absent library: {self.mirror_root}")
 
     def relative(self, path: Path) -> str:
         try:
@@ -849,6 +880,7 @@ class MirrorCatalog:
             self.last_units = units
             try:
                 connection.executescript(INDEX_SQL)
+                self._build_local_games(connection, identities, used_aliases)
                 by_source = {}
                 source = {}
                 if self.legacy:
@@ -885,6 +917,19 @@ class MirrorCatalog:
             if unit_key:
                 self._place_units(staged / UNIT_CACHE_NAME)
             return manifest
+
+    def _build_local_games(self, connection, identities, used):
+        for identifier, name in read_games(self.root).items():
+            reserved = identities.owners.get(identifier)
+            if (reserved is not None and reserved != identifier) or (identifier in used and reserved is None):
+                raise MirrorError('A local game shares an existing catalog identity.')
+            identities.owners[identifier] = identifier
+            used.add(identifier)
+            connection.execute(
+                'INSERT INTO titles (stable_id, source_title_id, name, slug, genre_ids, gap, source_path)'
+                ' VALUES (?,?,?,?,?,?,?)',
+                (identifier, f'owner:{identifier}', name, slugify(name), '[]', GAP_SAVED,
+                 f'{LOCAL_GAMES_DIR}/{identifier}/{LOCAL_GAME_FILE}'))
 
     def _place_units(self, staged: Path) -> None:
         """Move the recorded units beside the just-published index.

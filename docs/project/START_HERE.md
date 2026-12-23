@@ -2,10 +2,10 @@
 
 Double-click **Tweakloom.exe** at the project root. On a fresh checkout, run
 **[build.cmd](../../build.cmd)** first (close Tweakloom while it builds). With no
-library pages yet, choose **Get trainers and maps** for a publisher’s datapack URL
-or **Open library folder** for a library you already have. Fetch the catalog,
-review the selected games and sizes, and confirm to download. Open **View › Manage
-downloads** for subsequent installs, reinstalls, and removals.
+library pages yet, choose **Start empty** or **Add a datapack**. On **My Games**,
+choose **Add game** and open its page to add your own trainers. Open **View › Manage
+downloads** any time to browse a datapack URL, review the selected games and sizes,
+and install, reinstall, or remove content.
 
 Choose **Open library folder** to open `data/library/`. Copy the contents of a
 compatible library obtained separately into that folder, then choose **Build
@@ -17,8 +17,8 @@ artwork.
 
 Tweakloom has two features: **trainers** and **maps**.
 
-- **My Games** lists your installed Steam games that the library has trainers or
-  maps for. **Trainers** lists every game in the library. **Map Library** and
+- **My Games** lists games you add and installed Steam games that the library has
+  trainers or maps for. **Trainers** lists every game in the library. **Map Library** and
   **My Maps** hold the offline maps.
 - **A game page** has Trainers, Maps and Details tabs. The Trainers tab starts the
   store's trainer and every trainer you added; a game can have several. Its
@@ -34,6 +34,7 @@ Tweakloom has two features: **trainers** and **maps**.
 | --- | --- | --- |
 | `data/library/` | The library: downloaded trainers, maps and artwork (third-party) | No |
 | `data/library/_datapacks/` | Companion-managed installs and their ownership receipts | No |
+| `Trainers/<game ID>/game.json` | A game you add locally | No |
 | `Trainers/<game ID>/<trainer ID>/` | Trainers you add with + Add trainer or copy into the Trainers folder | No |
 | `.workbench/` | Settings, alt names, layouts, generated pages, caches and build output | No |
 | `app/`, `Tweakloom.exe` | The built app | No |

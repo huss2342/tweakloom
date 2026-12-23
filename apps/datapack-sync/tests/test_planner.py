@@ -53,6 +53,26 @@ def test_installed_games_allow_individual_game_and_package_exclusions():
     assert result["download_bytes"] == 101 and result["disk_bytes"] == 202
 
 
+def test_installed_games_include_maps_and_compatible_trainers_for_the_whole_game():
+    trainer = package("quarry")
+    alternate = {
+        **package("quarry", steam_id="101"),
+        "id": "quarry-trainer-alt",
+        "path": f"packs/quarry-trainer-alt/1/{1:064x}.zip",
+    }
+    map_pack = package("quarry", kind="map", steam_id="101", size=500)
+    rows = (trainer, alternate, map_pack)
+    result = preview(*rows)
+    assert {row["id"] for row in result["actions"]} == {trainer["id"], map_pack["id"]}
+    assert result["download_bytes"] == 601
+    assert {row["id"] for row in result["packages"] if not row["matched"]} == {alternate["id"]}
+    assert preview(*rows, excluded_games=["quarry"])["actions"] == []
+    assert len(preview(*rows, mode="custom", selected=["quarry"])["actions"]) == len(rows)
+
+    installed_map = preview(*rows, receipts={map_pack["id"]: map_pack})
+    assert installed_map["removal_suggestions"] == []
+
+
 def test_pack_label_stays_with_game_name_in_the_picker_and_plan():
     result = preview({**package("quarry", kind="map"), "name": "Upper quarry"})
     for section in ("packages", "actions"):

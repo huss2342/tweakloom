@@ -85,6 +85,8 @@ function contentType(row) {
 }
 const eligibleInstalled = () => (D.installed || []).filter((game) =>
   byId.has(game.stable_id) && contentType(byId.get(game.stable_id)));
+const localGames = new Set((D.local_game_ids || []).filter((id) => byId.has(id)));
+const myGameIds = () => new Set([...eligibleInstalled().map((game) => game.stable_id), ...localGames]);
 
 function artFrame(cls, rel, label, fallbackClass, eager = false) {
   const frame = el('div', cls);
@@ -303,6 +305,7 @@ function settleInstalled(result) {
     const managed = new Set(Array.isArray(D.datapack_titles) ? D.datapack_titles : []);
     const managedIds = new Map();
     D.titles.forEach(row => {
+      if (localGames.has(row[0])) return;
       if (managed.has(row[0])) {
         for (const id of D.steam_app_ids?.[row[0]] || []) {
           if (typeof id !== 'string' || !/^[1-9][0-9]{0,9}$/.test(id)) continue;
@@ -444,7 +447,7 @@ function favoriteFeedback() {
 }
 
 function updateInstalledCounts() {
-  for (const [route, count] of [['my-games', eligibleInstalled().length], ['my-maps',
+  for (const [route, count] of [['my-games', myGameIds().size], ['my-maps',
     [...installed].reduce((total, id) => total + mapsFor(id).length, 0)]]) {
     const node = document.querySelector('[data-nav][href="#' + route + '"] .nav-count');
     if (node) node.textContent = fmt(count);
@@ -990,6 +993,42 @@ function nowPlayingStrip() {
   };
 }
 
+function addGameForm() {
+  const panel = el('details');
+  const title = el('summary', 'button ghost', 'Add game');
+  const form = el('form', 'alias-form');
+  const field = el('div', 'field');
+  const label = el('label', '', 'Game name');
+  const input = el('input');
+  input.id = label.htmlFor = 'local-game-name';
+  input.required = true;
+  input.maxLength = 100;
+  const submit = el('button', 'button', 'Add');
+  submit.type = 'submit';
+  const note = el('p', 'muted');
+  note.setAttribute('role', 'status');
+  panel.append(title, form, note);
+  field.append(label, input);
+  form.append(field, submit);
+  panel.addEventListener('toggle', () => { if (panel.open) input.focus(); });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    input.disabled = submit.disabled = true;
+    note.textContent = 'Adding game…';
+    let result;
+    try { result = await bridge.addGame(input.value.trim()); } catch {}
+    note.textContent = {
+      done: 'Game added.', 'name-invalid': 'Enter a game name, up to 100 characters.',
+      busy: 'A library update is running. Try again when it finishes.',
+      'sync-active': 'Library sync is running. Refresh the local library when it finishes.',
+      partial: 'Game saved. Refresh the local library to show it.',
+      'view-failed': 'Game saved. Reopen My Games to show it.',
+    }[result] || 'Could not add the game.';
+    input.disabled = submit.disabled = false;
+  });
+  return panel;
+}
+
 function renderHome(section) {
   state.section = section;
   setHeading(COPY[section], section);
@@ -1010,6 +1049,7 @@ function renderHome(section) {
     state.page = 1;
     draw(false, true);
   }), filterField(mine, () => draw(false, true)));
+  if (mine && bridge?.addGame) wrap.append(addGameForm());
   const { line, count, reset } = resultLine();
   const grid = el('div', 'grid');
   grid.id = 'game-list';
@@ -1045,7 +1085,7 @@ function renderHome(section) {
     if (scanner) {
       scanner.update();
       if (scan.pending) empty.hidden = true;
-      if (scan.pending && !eligibleInstalled().length) {
+      if (scan.pending && !myGameIds().size) {
         summary.hidden = true;
         count.textContent = '';
       }
@@ -1062,7 +1102,7 @@ function renderHome(section) {
       const genre = genreFilter.startsWith('genre:') ? genreFilter.slice(6) : null;
       genreRows = genre === null ? null : D.titles.filter(row => genreIds(row[3]).includes(genre));
     }
-    const rows = mine ? eligibleInstalled().map((game) => byId.get(game.stable_id)) : genreRows || D.titles;
+    const rows = mine ? [...myGameIds()].map((id) => byId.get(id)) : genreRows || D.titles;
     const query = searchQuery(state.q);
     const tiers = TIERS.map(() => []);
     const aliases = new Map(); // row -> the alt name it was found by
@@ -1128,16 +1168,18 @@ function renderHome(section) {
     }
     if (loading) grid.setAttribute('aria-busy', 'true');
     else grid.removeAttribute('aria-busy');
-    const unavailable = mine && (scan.error || (scan.pending && !rows.length));
+    const unavailable = mine && !localGames.size && (scan.error || (scan.pending && !rows.length));
     count.textContent = unavailable ? '' : resultText(range, 'game');
     if (summary) {
-      summary.textContent = plural(rows.length, 'installed game');
+      summary.textContent = localGames.size ? plural(rows.length, 'game') : plural(rows.length, 'installed game');
       summary.hidden = unavailable;
     }
     if (!D.titles.length && bridge) {
       emptyTitle.textContent = 'Your library is empty';
-      emptyDescription.textContent = 'Use View › Open library folder to add library files, then choose View › Refresh local library.';
-    } else if (mine && !(D.installed || []).length) {
+      emptyDescription.textContent = bridge.addGame
+        ? 'Add a game here or use View › Manage downloads to import a datapack.'
+        : 'Use View › Open library folder to add library files, then choose View › Refresh local library.';
+    } else if (mine && !localGames.size && !(D.installed || []).length) {
       emptyTitle.textContent = 'No Steam games detected';
       emptyDescription.textContent = bridge ? 'Install a game through Steam, then rescan.'
         : 'Install a game through Steam, then refresh your library.';
@@ -1151,7 +1193,7 @@ function renderHome(section) {
       emptyTitle.textContent = 'No matching games';
       emptyDescription.textContent = 'Try another name or reset the filters.';
     }
-    empty.hidden = matches.length !== 0 || (mine && (scan.pending || scan.error));
+    empty.hidden = matches.length !== 0 || unavailable;
     reset.hidden = !state.q && state.filter === 'all';
     pages.update(range);
   }

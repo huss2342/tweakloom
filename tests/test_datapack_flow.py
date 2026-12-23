@@ -69,25 +69,60 @@ def flow(tmp_path):
 
 
 def test_default_preview_and_apply_download_only_the_matching_game(flow):
-    engine, command, project, calls = flow
+    _engine, command, project, calls = flow
     assert command("sources") == {"ok": True, "sources": []}
     assert calls == []
     initial = command("preview", {"fingerprint": ""})
-    assert not initial["trusted"] and not (project / "data").exists()
+    assert not initial["trusted"] and not initial["verification_required"]
+    assert not (project / "data").exists()
     assert [row["id"] for row in initial["actions"]] == ["sample-map"]
     assert initial["download_bytes"] == initial["actions"][0]["bytes"]
     assert all(call[0] == "catalog" for call in calls)
-    with pytest.raises(engine.SyncError, match="TRUST_REQUIRED"):
-        command("apply", {"fingerprint": "", "token": initial["token"]})
-    assert not (project / "data").exists()
-
-    applied = command("apply", {"token": initial["token"]})
+    applied = command("apply", {"fingerprint": "", "token": initial["token"]})
     assert applied == {"ok": True, "applied": 1, "preserved": 0, "refreshed": True}
     assert [call for call in calls if call[0] != "catalog"] == [("package", "sample-map"), ("refresh",)]
     again = command("preview", {"fingerprint": "", "verify": True})
     assert again["trusted"] and again["download_bytes"] == 0
     assert command("sources")["sources"][0]["installed"] == 1
     assert command("preview", {"mode": "all"})["actions"][0]["id"] == "sequel-map"
+
+
+def test_first_install_binds_the_review_to_the_signing_key(flow):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    engine, command, project, calls = flow
+    reviewed = command("preview", {"fingerprint": ""})
+    raw = (project.parent / "published" / "catalog.json").read_bytes()
+    payload = pack_format.verify_catalog(raw)
+    payload.pop("fingerprint")
+    payload.pop("digest")
+    substituted = pack_format.sign_catalog(payload, Ed25519PrivateKey.generate())
+    with pytest.raises(engine.SyncError, match="PREVIEW_CHANGED"):
+        command("apply", {"fingerprint": "", "token": reviewed["token"]}, read_catalog=lambda _url: substituted)
+    with pytest.raises(engine.SyncError, match="KEY_MISMATCH"):
+        command("preview", {"fingerprint": "d" * 64})
+    unsigned = {**json.loads(raw), "signature": "00" * 64}
+    with pytest.raises(engine.SyncError, match="CATALOG_INVALID"):
+        command("preview", {"fingerprint": ""}, read_catalog=lambda _url: pack_format.canonical_json(unsigned))
+    assert all(call[0] == "catalog" for call in calls)
+    assert not (project / "data").exists()
+
+
+def test_shared_signing_key_does_not_forget_the_original_url(flow):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    _engine, command, project, _calls = flow
+    first = command("preview", {"fingerprint": ""})
+    command("apply", {"fingerprint": "", "token": first["token"]})
+    alias = {"fingerprint": "", "mode": "all", "url": "https://mirror.example/catalog.json"}
+    mirrored = command("preview", alias)
+    command("apply", {**alias, "token": mirrored["token"]})
+    assert command("preview", {"fingerprint": ""})["trusted"]
+
+    original = pack_format.verify_catalog((project.parent / "published/catalog.json").read_bytes())
+    replacement = pack_format.sign_catalog(catalog_payload(original["packages"]), Ed25519PrivateKey.generate())
+    reviewed = command("preview", {"fingerprint": ""}, read_catalog=lambda _url: replacement)
+    assert reviewed["verification_required"]
 
 
 def test_excluded_pack_is_not_downloaded_and_selection_changes_require_a_new_preview(flow):
@@ -238,9 +273,15 @@ def test_an_old_signing_key_cannot_automatically_regain_trust_at_a_rotated_url(f
         return rotated
 
     new_key = pack_format.verify_catalog(rotated)["fingerprint"]
+    pending = command("preview", {"fingerprint": "", "mode": "all"}, read_catalog=catalog)
+    assert pending["verification_required"]
     change = {"fingerprint": new_key, "mode": "all"}
     accepted = command("preview", change, read_catalog=catalog)
     command("apply", {**change, "token": accepted["token"]}, read_catalog=catalog)
+    assert command("preview", {"fingerprint": ""}, read_catalog=catalog)["trusted"]
+    removal = {"offline": True, "removals": ["sample-map"]}
+    command("apply", {**removal, "token": command("preview", removal)["token"]})
+    assert command("preview", {"fingerprint": ""}, read_catalog=catalog)["trusted"]
     old = command("preview", {"fingerprint": ""})
     assert old["key_changed"] and not old["trusted"]
     with pytest.raises(engine.SyncError, match="TRUST_REQUIRED"):

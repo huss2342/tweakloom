@@ -103,9 +103,10 @@ python -m trainerctl mirror-index build --maps deep
 python -m trainerctl mirror-index browse
 ```
 
-Choose **Get trainers and maps** on first launch or **View › Manage downloads** to
-fetch a publisher’s catalog, preview the selected packages, and confirm the
-download. The separate `apps/datapack-sync/` companion performs HTTPS transfers.
+Choose **Start empty** on first launch to open My Games and add your own games.
+Choose **Add a datapack** or **View › Manage downloads** to browse a publisher’s
+catalog and preview the download size for the selected games. The separate
+`apps/datapack-sync/` companion performs HTTPS transfers.
 The desktop and local refresh continue to use local files. [Datapack hosting guide](../../docs/project/DATAPACK_HOSTING.md)
 
 The full browse command builds offline map pages and can take minutes on a large

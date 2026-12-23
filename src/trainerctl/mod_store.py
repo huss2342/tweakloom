@@ -33,6 +33,7 @@ from . import authoring
 from .datapacks import InstalledPack, managed_trainers
 from .files import atomic_write_utf8, ensure_plain_directory, reject_link, require_plain_path
 from .library_layout import LIBRARY_ROOT, MOD_CONSENT_DIR
+from .local_games import GAME_FILE as LOCAL_GAME_FILE, LOCAL_GAME_ID
 from .mirror_catalog import read_ct_labels, slugify
 from .mod_project import _control_key
 
@@ -1201,7 +1202,7 @@ def list_mods(root: Path, title: str) -> dict:
         result['migrationIssues'] = migration_issues
     children = sorted(directory.iterdir(), key=lambda item: item.name.lower()) if directory.is_dir() else ()
     for child in children:
-        if child.name.startswith('.'):
+        if child.name.startswith('.') or (child.name == LOCAL_GAME_FILE and LOCAL_GAME_ID.fullmatch(title)):
             continue
         entry = {'entry': child.name[:MAX_PART]}
         try:

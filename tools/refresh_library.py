@@ -33,7 +33,8 @@ from trainerctl.catalog_publication import (INDEX_NAME, MANIFEST_NAME, CatalogPu
 from trainerctl.files import atomic_write_utf8, require_plain_path
 from trainerctl.library_covers import COVERS_DIR, SYNC_GUARD, SYNC_GUARD_MAX_BYTES, acquire_lease, lease_held
 from trainerctl.library_layout import DATAPACK_STATE, HARVEST_LOCK, REFRESH_RECEIPT, SYNC_LEASE_ENV, TITLE_IDENTITY_REGISTRY
-from trainerctl.mirror_catalog import UNIT_CACHE_NAME, MirrorCatalog, MirrorError, library_available
+from trainerctl.local_games import read_games
+from trainerctl.mirror_catalog import UNIT_CACHE_NAME, MirrorCatalog, library_has_inputs
 from trainerctl.mirror_maps import (MAP_PAGES_KEY_ENV, MAP_PAGES_RESTAMP_ENV, MAX_RESTAMP_SOURCES,
                                    current_map_pages, map_page_path, map_rows_digest)
 from trainerctl.progress import Progress
@@ -566,7 +567,7 @@ def _library_inputs(root):
         'settings': mirror_toml,
         'library': {'top': _listing(source, skip={COVERS_DIR}),
                     'meta': _listing(source / '_meta', skip={Path(SYNC_GUARD).name}),
-                    'datapack_state': datapack_state},
+                    'datapack_state': datapack_state, 'local_games': read_games(Path(root))},
     }
 
 
@@ -1532,8 +1533,8 @@ def _preflight(source, out, *, quiet, force_local_only):
         print('Recovered the interrupted catalog publication.')
 
     try:
-        local_only = force_local_only or not library_available(source)
-    except (OSError, MirrorError):
+        local_only = force_local_only or not library_has_inputs(source)
+    except (OSError, ValueError):
         if not quiet:
             print('Cannot verify the local library directory. Catalog rebuild stopped.')
         return 3, None

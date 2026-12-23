@@ -22,7 +22,7 @@ def module(name):
 def test_refresh_reindexes_before_pages_and_preserves_failure(monkeypatch, tmp_path):
     refresh = module('refresh_library')
     monkeypatch.setattr(refresh, 'ROOT', tmp_path)
-    (tmp_path / 'data/library').mkdir(parents=True)
+    (tmp_path / 'data/library/titles').mkdir(parents=True)
     calls = []
 
     def run(argv, **kwargs):
@@ -39,7 +39,7 @@ def test_refresh_reindexes_before_pages_and_preserves_failure(monkeypatch, tmp_p
 def test_refresh_generates_pages_only_after_success(monkeypatch, tmp_path):
     refresh = module('refresh_library')
     monkeypatch.setattr(refresh, 'ROOT', tmp_path)
-    (tmp_path / 'data/library').mkdir(parents=True)
+    (tmp_path / 'data/library/titles').mkdir(parents=True)
     calls = []
     monkeypatch.setattr(refresh.subprocess, 'run', lambda argv, **kw:
                         calls.append(argv) or SimpleNamespace(returncode=0))
@@ -51,7 +51,7 @@ def test_refresh_generates_pages_only_after_success(monkeypatch, tmp_path):
 def test_refresh_json_preserves_partial_page_publication(monkeypatch, tmp_path, capsys):
     refresh = module('refresh_library')
     monkeypatch.setattr(refresh, 'ROOT', tmp_path)
-    (tmp_path / 'data/library').mkdir(parents=True)
+    (tmp_path / 'data/library/titles').mkdir(parents=True)
     calls = []
 
     def run(argv, **kwargs):

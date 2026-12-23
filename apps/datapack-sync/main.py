@@ -25,13 +25,17 @@ from trainerctl.mod_store import ModStoreError
 from format import extract_package, verify_catalog
 from planner import plan
 from store import (clear_refresh, digest, health, hex_id, managed_root, pending_refresh, publish_state,
-                   queue_refresh, reclaim, stage_object, state_at)
+                   queue_refresh, reclaim, source_pins, stage_object, state_at)
 from transport import fetch_catalog, fetch_package, normalize_catalog_url
 
 # Keep in step with datapack-ipc.cjs. A catalog can have 10,000 IDs of 64 bytes each.
 MAX_REQUEST = 4 * 1024 * 1024
 TRAINER_STAGING_BYTES = 65 * 1024 * 1024
 CATALOG_READY = frozenset({"installed", "all", "custom"})
+OFFICIAL_KEYS = {
+    "https://tweakloom-datapacks.pages.dev/catalog.json":
+        "0efd5318b19a1e62f699691267277c0a575e27ef16d904f1d3e06fb19fd0e7cd",
+}
 REQUEST_FIELDS = frozenset({"operation", "url", "fingerprint", "mode", "selected", "kinds",
                             "excluded_games", "excluded_packages",
                             "repairs", "removals", "verify", "steam_ids", "scan_complete", "token", "offline"})
@@ -54,7 +58,9 @@ def read_request(stream):
 
 
 def source_list(state):
+    pins = source_pins(state)
     return [{"url": row["url"], "publisher": row["publisher"], "fingerprint": fingerprint,
+             "active": pins.get(row["url"]) == [fingerprint],
              "installed": len(row["packages"])} for fingerprint, row in state["sources"].items()]
 
 
@@ -96,8 +102,13 @@ def preview(root, before, url, catalog, request):
     claimed = request.get("fingerprint")
     if claimed not in (None, "") and (not hex_id(claimed) or claimed != fingerprint):
         raise SyncError("KEY_MISMATCH")
-    key_changed = any(source["url"] == url and key != fingerprint for key, source in before["sources"].items())
-    trusted = claimed == fingerprint or bool(prior and prior["url"] == url and not key_changed)
+    active_keys = set(source_pins(before).get(url, ()))
+    if not active_keys and url in OFFICIAL_KEYS:
+        active_keys = {OFFICIAL_KEYS[url]}
+    known_key = active_keys == {fingerprint}
+    key_changed = bool(active_keys) and not known_key
+    manually_verified = claimed == fingerprint
+    verification_required = key_changed and not manually_verified
     mode = request.get("mode", "installed")
     verify = request.get("verify", False)
     scan_complete = request.get("scan_complete", False)
@@ -114,7 +125,7 @@ def preview(root, before, url, catalog, request):
     try:
         result = plan(catalog, installed_steam_ids=ids, scan_complete=scan_complete, receipts=receipts,
                       mode=mode, selected=_choices(request, "selected", []),
-                      kinds=_choices(request, "kinds", ["trainer"]), repairs=repairs, removals=removals,
+                      kinds=_choices(request, "kinds", ["trainer", "map"]), repairs=repairs, removals=removals,
                       excluded_games=_choices(request, "excluded_games", []),
                       excluded_packages=_choices(request, "excluded_packages", []))
     except (TypeError, ValueError) as exc:
@@ -125,9 +136,13 @@ def preview(root, before, url, catalog, request):
         entry["kind"] == "trainer" and entry["action"] != "remove" for entry in result["actions"]
     )
     result["refresh_pending"] = pending_refresh(root, before) is not None
-    token = digest([url, catalog["digest"], before, result, sorted(ids)])
+    # The same catalog payload can be signed by a different key. Bind the
+    # exact key and verification mode to the user's installation review.
+    token = digest([url, fingerprint, catalog["digest"], manually_verified,
+                    verification_required, before, result, sorted(ids)])
     return {**result, "publisher": catalog["publisher"], "fingerprint": fingerprint,
-            "trusted": trusted, "key_changed": key_changed and not trusted, "token": token}
+            "trusted": manually_verified or known_key, "key_changed": verification_required,
+            "verification_required": verification_required, "token": token}
 
 
 def refresh(project):
@@ -157,13 +172,17 @@ def settle_refresh(project, root, retired, run_refresh):
 
 def apply(project, root, before, url, catalog, request, read_package, run_refresh):
     reviewed = preview(root, before, url, catalog, request)
-    if not reviewed["trusted"]:
+    if reviewed["verification_required"]:
         raise SyncError("TRUST_REQUIRED")
     if not hex_id(request.get("token")) or request["token"] != reviewed["token"]:
         raise SyncError("PREVIEW_CHANGED")
     if not reviewed["actions"] and not reviewed["refresh_pending"]:
         return {"ok": True, "applied": 0, "preserved": 0, "refreshed": True}
     if catalog["fingerprint"] not in before["sources"] and len(before["sources"]) >= 64:
+        raise SyncError("TOO_MANY_SOURCES")
+    offline = request.get("offline", False)
+    pins = source_pins(before)
+    if not offline and url not in pins and len(pins) >= 64:
         raise SyncError("TOO_MANY_SOURCES")
     ensure_plain_directory(root / "staging")
     ensure_plain_directory((root.parent / SYNC_GUARD).parent)
@@ -193,6 +212,10 @@ def apply(project, root, before, url, catalog, request, read_package, run_refres
         fingerprint = catalog["fingerprint"]
         source = state["sources"].setdefault(fingerprint, {"packages": {}})
         source.update(url=url, publisher=catalog["publisher"], revision=catalog["revision"], digest=catalog["digest"])
+        if not offline:
+            # A second URL serving the same publisher can share the installed
+            # receipts, while the original URL keeps its own remembered key.
+            state["pins"] = {**pins, url: [fingerprint]}
         versions = source.setdefault("versions", {})
         version_fields = ("game_id", "kind", "version", "sha256")
         for key, receipt in source["packages"].items():

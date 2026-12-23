@@ -20,6 +20,7 @@ def load(tmp_path, monkeypatch, calls):
     spec.loader.exec_module(refresh)
     monkeypatch.setattr(refresh, 'ROOT', tmp_path)
     (tmp_path / 'data/library/_meta').mkdir(parents=True)
+    (tmp_path / 'data/library/titles').mkdir()
 
     def run(argv, **kwargs):
         calls.append((argv, lease_held(guard(tmp_path), max_bytes=SYNC_GUARD_MAX_BYTES)))

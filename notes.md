@@ -1,5 +1,11 @@
 # Tweakloom project notes
 
+## 2026-12-23 — Optional setup and game selection
+
+- Windows opens local setup after installation. **Start empty** opens My Games. **Add game** saves a title in the protected `Trainers/` folder so players can import their own trainers. **View › Manage downloads** opens datapacks any time.
+- Downloads are selected by game. Trainer and map details show the contents and sizes. Signature and archive checks are automatic, first installs remember the signer for that URL, and manual key comparison is optional until a known source changes keys.
+- The public Cloudflare catalog serves the two Phasmophobia trainers and 13 maps. The wider collection still needs a hosting destination. The source repo and app releases remain app-only. [Hosting guide](docs/project/DATAPACK_HOSTING.md)
+
 ## 2026-12-14 — Downloads and Linux
 
 - The Linux x64 portable app starts without a library. Users add games and import their own files into `Trainers/`. Compatible Linux tools require confirmation before launch.
@@ -8,9 +14,9 @@
 
 ## 2026-12-13 — Optional datapacks
 
-- **Get trainers and maps** and **View › Manage downloads** open the URL-based setup. The Windows setup executable opens it after installation. The picker starts with installed Steam games selected, lets users uncheck games or individual packs, and shows download and disk sizes before confirmation.
+- Superseded by December 23 setup. At this point the Windows setup executable opened the downloads screen, and the picker offered game and individual pack selection.
 - A separate HTTPS companion verifies signed catalogs and archives. The offline library reads managed content under `data/library/_datapacks/`. Sync previews installs, updates, reinstalls, and removals. Offline removal and refresh recovery use local receipts.
-- The Windows ZIP and signed feed have separate staging procedures. Hosted deployment is pending. [Hosting guide](docs/project/DATAPACK_HOSTING.md)
+- The Windows ZIP and signed feed have separate staging procedures. Hosted deployment was pending at this point. [Hosting guide](docs/project/DATAPACK_HOSTING.md)
 
 ## 2026-12-13 — First setup and trainer start fixes
 
