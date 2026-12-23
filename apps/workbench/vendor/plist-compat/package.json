@@ -1,0 +1,10 @@
+{
+  "name": "tweakloom-plist-compat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "dependencies": {
+    "plist-upstream": "npm:plist@5.0.1"
+  }
+}

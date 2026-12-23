@@ -48,6 +48,10 @@ MAX_CACHED_FILE = 8 * 1024 * 1024
 
 def compile_helpers(project, output):
     powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    environment = os.environ.copy()
+    # A PowerShell 7 caller may supply a module path that omits the inbox modules
+    # needed by the Windows PowerShell compiler scripts.
+    environment['PSMODULEPATH'] = str(powershell.parent / 'Modules')
     for relative, destination in [('apps/trainerlib-host/build.ps1', output / 'hosts'),
                                   ('apps/trainer-input/build.ps1', output / 'input')]:
         script = plain(project / relative)
@@ -55,7 +59,7 @@ def compile_helpers(project, output):
         # both streams explicitly so compiler diagnostics reach the caller.
         subprocess.run([str(powershell), '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
                         str(script), '-OutputRoot', str(destination)], cwd=project,
-                       check=True, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr,
+                       env=environment, check=True, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr,
                        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 
 
