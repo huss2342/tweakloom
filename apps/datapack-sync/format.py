@@ -42,6 +42,7 @@ ROW_KEYS = {
     "id", "game_id", "title", "steam_app_ids", "kind", "version", "bytes",
     "expanded_bytes", "sha256", "path",
 }
+OPTIONAL_ROW_KEYS = {"name"}
 INVENTORY_NAME = "pack.json"
 MAP_METADATA_NAME = "map/metadata.json"
 MAP_PMTILES_NAME = "map/tiles/map.pmtiles"
@@ -96,9 +97,10 @@ def immutable_path(package_id: str, version: int, digest: str) -> str:
 
 
 def validate_row(row: object) -> dict:
-    if not _shape(row, ROW_KEYS):
+    if not isinstance(row, dict) or not ROW_KEYS <= row.keys() <= ROW_KEYS | OPTIONAL_ROW_KEYS:
         raise ValueError("Invalid catalog package fields.")
     if not (_id(row["id"]) and _id(row["game_id"]) and _label(row["title"], 150)
+            and ("name" not in row or _label(row["name"], 150))
             and row["kind"] in KINDS and _number(row["version"], 1, MAX_NUMBER)
             and _number(row["bytes"], END_RECORD.size, MAX_PACKAGE_BYTES)
             and _number(row["expanded_bytes"], 1, MAX_EXPANDED_BYTES)

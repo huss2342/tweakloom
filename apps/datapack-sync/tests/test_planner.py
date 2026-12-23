@@ -53,6 +53,12 @@ def test_installed_games_allow_individual_game_and_package_exclusions():
     assert result["download_bytes"] == 101 and result["disk_bytes"] == 202
 
 
+def test_pack_label_stays_with_game_name_in_the_picker_and_plan():
+    result = preview({**package("quarry", kind="map"), "name": "Upper quarry"})
+    for section in ("packages", "actions"):
+        assert (result[section][0]["title"], result[section][0]["name"]) == ("Quarry", "Upper quarry")
+
+
 def test_updates_missing_and_modified_managed_content():
     trainer = package("quarry")
     map_pack = package("quarry", kind="map")

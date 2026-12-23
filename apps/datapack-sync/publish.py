@@ -17,11 +17,12 @@ from trainerctl.datapacks import MAP_METADATA_MAX_BYTES, parse_map_label
 
 from format import (
     CHUNK, END_RECORD, INVENTORY_NAME, MAP_METADATA_NAME, MAP_PMTILES_NAME, MAX_CATALOG_BYTES, MAX_EXPANDED_BYTES,
-    MAX_FILES, MAX_INVENTORY_BYTES, PMTILES_HEADER_BYTES, canonical_json, immutable_path, key_fingerprint,
+    MAX_FILES, MAX_INVENTORY_BYTES, OPTIONAL_ROW_KEYS, PMTILES_HEADER_BYTES, canonical_json, immutable_path, key_fingerprint,
     ordinary_path, package_inventory, payload_file_limit, sign_catalog, validate_pmtiles_header, validate_row,
 )
 
 PACKAGE_FIELDS = {"id", "game_id", "title", "steam_app_ids", "kind", "version"}
+SPEC_FIELDS = PACKAGE_FIELDS | {"files"}
 
 
 def public_fingerprint(key: Ed25519PrivateKey) -> str:
@@ -79,7 +80,7 @@ def _write_member(bundle: ZipFile, entry: dict, source: Path) -> None:
 
 def write_package(output: Path, metadata: dict, files: dict[str, Path]) -> dict:
     """Write the immutable archive into an existing, owned publication stage."""
-    if not isinstance(metadata, dict) or metadata.keys() != PACKAGE_FIELDS:
+    if not isinstance(metadata, dict) or not PACKAGE_FIELDS <= metadata.keys() <= PACKAGE_FIELDS | OPTIONAL_ROW_KEYS:
         raise ValueError("Invalid package specification.")
     if (not isinstance(files, dict) or not 1 <= len(files) < MAX_FILES
             or not all(isinstance(name, str) for name in files)):
@@ -133,7 +134,7 @@ def write_feed(destination: Path, specification: dict, key: Ed25519PrivateKey, *
     sign_catalog({"schema": 1, "publisher": publisher, "revision": revision, "packages": []}, key)
     ids = set()
     for item in specification["packages"]:
-        if (not isinstance(item, dict) or item.keys() != PACKAGE_FIELDS | {"files"}
+        if (not isinstance(item, dict) or not SPEC_FIELDS <= item.keys() <= SPEC_FIELDS | OPTIONAL_ROW_KEYS
                 or not isinstance(item["id"], str) or item["id"] in ids
                 or not isinstance(item["files"], dict)
                 or not all(isinstance(v, str) and v for v in item["files"].values())):
@@ -149,7 +150,7 @@ def write_feed(destination: Path, specification: dict, key: Ed25519PrivateKey, *
         stage.mkdir()
         packages = []
         for item in specification["packages"]:
-            metadata = {key: item[key] for key in PACKAGE_FIELDS}
+            metadata = {key: value for key, value in item.items() if key != "files"}
             files = {name: source_root / source for name, source in item["files"].items()}
             packages.append(write_package(stage, metadata, files))
         catalog = sign_catalog({

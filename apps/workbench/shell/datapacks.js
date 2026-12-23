@@ -91,8 +91,8 @@ function mode() {
   return modeInputs.find(input => input.checked)?.value ?? 'installed';
 }
 
-function packageName(id) {
-  return id.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+function packageName(item) {
+  return item.name || item.id.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
 function gameSelected(game, selection) {
@@ -170,7 +170,7 @@ function renderReview() {
     byId('download-total').textContent = bytes(reply.download_bytes);
     byId('disk-total').textContent = bytes(reply.disk_bytes);
     const rows = reply.actions.slice(0, 100).map(item => element('li',
-      `${ACTION[item.action] ?? 'Change'} ${packageName(item.id)} · ${item.title}${item.bytes ? ` · ${bytes(item.bytes)}` : ''}`));
+      `${ACTION[item.action] ?? 'Change'} ${packageName(item)} · ${item.title}${item.bytes ? ` · ${bytes(item.bytes)}` : ''}`));
     if (reply.actions.length > rows.length) {
       rows.push(element('li', `And ${(reply.actions.length - rows.length).toLocaleString()} more`, 'muted'));
     }
@@ -207,7 +207,7 @@ function toggleValue(values, id, enabled) {
 
 function packageRow(item, game, suggested) {
   const row = element('li', undefined, 'package');
-  const name = packageName(item.id);
+  const name = packageName(item);
   const kind = KIND[item.kind] ?? 'Content';
   const details = [kind, `v${item.version}`, PACKAGE_STATUS[item.status] ?? 'Unknown'];
   if (item.status !== 'unavailable') details.push(`${bytes(item.bytes)} download`);
@@ -264,7 +264,7 @@ function renderGames() {
   const selection = mode();
   const relevant = selection === 'installed' ? games.filter(game => game.matched || game.managed) : games;
   const shown = relevant.filter(game => !query || game.title.toLocaleLowerCase().includes(query) ||
-    game.packages.some(item => packageName(item.id).toLocaleLowerCase().includes(query)));
+    game.packages.some(item => packageName(item).toLocaleLowerCase().includes(query) || item.id.includes(query)));
   const pageCount = Math.ceil(shown.length / PAGE_SIZE);
   page = Math.min(page, Math.max(0, pageCount - 1));
   const start = page * PAGE_SIZE;

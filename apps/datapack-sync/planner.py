@@ -78,6 +78,7 @@ def plan(
         selected_here = package_id in repair_ids or (chosen and package_id not in remove_ids)
         packages.append({
             **{key: candidate[key] for key in _PREVIEW_FIELDS},
+            **({"name": candidate["name"]} if "name" in candidate else {}),
             "matched": matched,
             "managed": prior is not None,
             "selected": selected_here,
@@ -107,6 +108,7 @@ def _action(row: dict, action: str) -> dict:
     removing = action == "remove"
     return {
         "id": row["id"], "action": action, "title": row["title"], "kind": row["kind"],
+        **({"name": row["name"]} if "name" in row else {}),
         "version": row["version"], "bytes": 0 if removing else row["bytes"],
         "expanded_bytes": 0 if removing else row["expanded_bytes"],
     }
