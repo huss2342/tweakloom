@@ -690,11 +690,16 @@ def test_real_log_rotation_and_jit_cache_mutations_still_reject(fixture):
 
 def test_actual_directory_mtime_change_during_inventory_still_rejects(fixture, monkeypatch):
     original_scandir = os.scandir
+    directory = fixture['game']
     changed = []
     def volatile_scandir(path):
         stream = original_scandir(path)
-        if Path(path) == fixture['game'] and not changed:
-            (fixture['game'] / 'runtime.log').write_text('game writes while inventory is open')
+        if Path(path) == directory and not changed:
+            before = directory.stat()
+            (directory / 'runtime.log').write_text('game writes while inventory is open')
+            # Host filesystems can give consecutive directory updates the same timestamp.
+            os.utime(directory, ns=(before.st_atime_ns, before.st_mtime_ns - 2_000_000_000))
+            assert directory.stat().st_mtime_ns != before.st_mtime_ns
             changed.append(True)
         return stream
     monkeypatch.setattr(os, 'scandir', volatile_scandir)
