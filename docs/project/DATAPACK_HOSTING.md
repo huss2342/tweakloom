@@ -6,6 +6,16 @@ Players enter the feed URL in **View › Manage downloads**, verify the publishe
 fingerprint, and preview the size of the packages they select. The default
 selection matches the Steam games already on that PC.
 
+## Tweakloom public feed
+
+The first release includes the Phasmophobia trainers and maps. Use the
+[catalog URL](https://tweakloom-datapacks.pages.dev/catalog.json) in **Manage downloads**.
+On first use, compare the Tweakloom publisher fingerprint below.
+
+```text
+0efd5318b19a1e62f699691267277c0a575e27ef16d904f1d3e06fb19fd0e7cd
+```
+
 ## Stage the GitHub Pages website
 
 The [Pages workflow](../../.github/workflows/pages.yml) stages the three source
@@ -21,7 +31,14 @@ Tweakloom website** from `main`. Open the deployment URL and follow both downloa
 links. Publishing a new site version requires another workflow run. Publishing
 a new release updates the download links. [GitHub Pages publishing settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
-## Build a fictional feed locally
+## Make your own datapack link
+
+The catalog is the HTTPS link players paste into **Manage downloads**. Each
+catalog can serve one or more games. Share its public signing fingerprint with
+players through the same trusted place where you share the link. The fingerprint
+lets players check which publisher signed the catalog.
+
+### Build a fictional feed locally
 
 Run from the checkout root in PowerShell with Python 3.11 or newer. The package
 spec lists the exact files to include. These paths are relative to the spec.
@@ -73,24 +90,28 @@ and set `mapData.metadata.tileSource.type` to `pmtiles` in `map/content.json`.
 Use fictional fixtures for staging and content with redistribution permission
 for any public feed.
 
-## Stage the feed on R2
+The builder compresses JSON and trainer payloads and stores already encoded
+map images and PMTiles without recompressing them. The catalog reports the
+actual ZIP byte count so users can review their download size before installing.
 
-1. Create a dedicated R2 Standard bucket and connect a public HTTPS custom domain
-   under **Settings → Custom Domains**. Wait for the domain to become active.
-   [Cloudflare custom domain setup](https://developers.cloudflare.com/r2/buckets/public-buckets/#connect-a-bucket-to-a-custom-domain)
-2. From the generated `feed-r1/` folder, place `packs/` objects first and then
-   `catalog.json`, keeping their exact paths. Serve the files at the same origin
-   over direct HTTPS. Give the mutable catalog a revalidation policy and keep
-   the versioned archives immutable and cacheable. For a new release, increment
-   the revision, increase the version of each changed package, and keep older
-   archives available for already reviewed catalogs.
-3. Verify with a clean app copy using the staging catalog URL and independently
-   supplied fingerprint. Confirm that fetching shows sizes without downloading
-   packages, the approved install fetches only selected archives, and Sync
-   previews repairs and removals. Verify that the map starts checked for its
-   detected game and that it can be unchecked before installation.
-   Publish the final URL and fingerprint through
-   an authenticated channel users can check independently of the feed.
+### Host the catalog and archives
+
+1. Upload the generated `packs/` objects first and then `catalog.json`. Keep
+   their exact paths. The catalog and all archives must use the same HTTPS
+   hostname. The host should return files directly with their original bytes.
+   Give the catalog a revalidation policy and cache the immutable archive URLs.
+2. To use Cloudflare, create a private R2 Standard bucket dedicated to the feed.
+   In a Cloudflare Pages Direct Upload project, deploy
+   [`r2-worker.mjs`](../../apps/datapack-sync/r2-worker.mjs) as `_worker.js`
+   at the archive root with a minimal `index.html`. Bind the private R2 bucket to `PACKS` in the project's
+   production settings and deploy again. The public link will have the form
+   `https://your-project.pages.dev/catalog.json`.
+   [Pages Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+   · [R2 bindings](https://developers.cloudflare.com/pages/functions/bindings/#r2-buckets)
+3. Fetch the link in **Manage downloads**, confirm the fingerprint, and try one
+   pack. For each update, increase the catalog revision and the versions of
+   changed packages. Keep older archives available for catalogs that players
+   already reviewed.
 
 R2 Standard currently includes monthly allowances for storage and requests and
 free internet egress. [Cloudflare R2 pricing](https://developers.cloudflare.com/r2/pricing/)
@@ -115,6 +136,8 @@ access to the settings directory to the account that runs Sync.
 Set `max_storage_bytes` in `publisher.json` to a positive byte count as a
 string. The owner publisher checks projected bucket storage, including archives
 from prior revisions, before uploading a new revision. Use one publisher per bucket.
+Set `steam_app_ids` to a list of Steam App ID strings to publish selected games.
+Keep earlier App IDs in the list when expanding a partially published feed.
 
 ```powershell
 .\.venv\Scripts\python.exe apps/datapack-sync/publish_owner.py --inventory
@@ -130,21 +153,14 @@ command after it releases its workflow lease. Publication takes the lease to
 protect the library reads. A failed upload leaves the last published catalog
 usable and can be retried on the next sync.
 
-### Choose public or private access
+### Public downloads and private publisher settings
 
-Use a dedicated public bucket only for the signed packages cleared for
-redistribution and their catalog. Keep raw library and trainer folders,
-game files, private settings, and signing keys local. A public bucket is
-readable by anyone with an object URL, even if the landing page omits that URL.
-Review permissions for the actual content and applicable publisher terms
-before sharing it. [Cloudflare public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/)
-
-For authorized content you want to share only with invited testers, keep the
-R2 bucket private and put an authenticated gateway in front of it. The desktop
-companion currently fetches direct unauthenticated HTTPS URLs. Supporting an
-invite-only feed would require adding sign-in and authorized requests. Keep
-private URLs, access credentials, and R2 API tokens off the website and out of
-the app ZIP. [R2 access control with Workers](https://developers.cloudflare.com/r2/api/workers/workers-api-usage/#5-bucket-access-and-privacy)
+Anyone with a link to a released file can read that file. The Pages gateway
+only serves catalog and archive paths. It uses an R2 binding to access the
+private bucket. The publisher label and signing fingerprint are public project
+identifiers. Keep raw game folders, personal settings, upload credentials, and
+the private signing key local. Tweakloom currently expects a direct HTTPS link
+that requires no account or password.
 
 ## Stage the Windows downloads
 

@@ -27,7 +27,8 @@ from format import (CHUNK, MAP_JSON_MAX_BYTES, MAP_METADATA_MAX_BYTES, MAP_METAD
 
 CATALOG_LIMIT = 64 << 20
 SOURCE_ID = re.compile(r'[1-9][0-9]{0,19}')
-STEAM_ID = re.compile(r'steam:([1-9][0-9]{0,9})')
+STEAM_APP_ID = re.compile(r'[1-9][0-9]{0,9}')
+MAX_SELECTED_APPS = 512
 SHA256 = re.compile(r'[0-9a-fA-F]{64}')
 TILE = re.compile(r'map/tiles/[0-9]{1,2}/[0-9]{1,8}/[0-9]{1,8}\.(?:png|webp|jpg|jpeg|avif)')
 PRIVATE_REFERENCE = re.compile(
@@ -78,15 +79,29 @@ def _source_id(value: object) -> bool:
     return isinstance(value, str) and SOURCE_ID.fullmatch(value) is not None
 
 
+def _steam_app_id(value: object) -> bool:
+    return isinstance(value, str) and STEAM_APP_ID.fullmatch(value) is not None and int(value) <= 0xffffffff
+
+
+def validate_steam_scope(value: object) -> set[str] | None:
+    if value is None:
+        return None
+    if (not isinstance(value, list) or not 1 <= len(value) <= MAX_SELECTED_APPS
+            or not all(_steam_app_id(item) for item in value)):
+        raise ValueError(f'Enter 1 to {MAX_SELECTED_APPS} Steam app IDs as positive 32-bit numeric strings.')
+    if len(set(value)) != len(value):
+        raise ValueError('The owner Steam app selection repeats an ID.')
+    return set(value)
+
+
 def _steam_ids(record: dict) -> list[str]:
     correlations = record.get('correlationIds')
     if record.get('platformId') != 'steam' or not isinstance(correlations, list):
         return []
     ids = set()
     for correlation in correlations:
-        match = STEAM_ID.fullmatch(correlation) if isinstance(correlation, str) else None
-        if match and int(match[1]) <= 0xffffffff:
-            ids.add(match[1])
+        if isinstance(correlation, str) and correlation.startswith('steam:') and _steam_app_id(correlation[6:]):
+            ids.add(correlation[6:])
     return sorted(ids, key=int)
 
 
@@ -523,8 +538,9 @@ def _reason(summary: Counter, exc: Exception) -> None:
 SOURCE_ERRORS = (OSError, ValueError, RecursionError, trainer_plan._PlanError, mod_store.ModStoreError)
 
 
-def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
+def collect_inventory(root: Path, stage: Path, *, steam_app_ids: list[str] | None = None) -> tuple[list[dict], dict]:
     """Return packages and aggregate omissions from one quiescent owner Sync snapshot."""
+    selected_apps = validate_steam_scope(steam_app_ids)
     library = ordinary_path(root / LIBRARY_ROOT, directory=True)
     stage = ordinary_path(stage, directory=True)
     raw = _json(library / RAW_CATALOG_PATH, CATALOG_LIMIT)
@@ -532,7 +548,6 @@ def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
     if (not isinstance(titles, dict) or not titles or not isinstance(games, dict) or not games
             or not isinstance(maps, list) or any(len(section) > 50_000 for section in (titles, games, maps))):
         raise ValueError('The local catalog is missing a recognized inventory.')
-    blocked = _blocked_artifacts(library)
     titles = {key: title for key, title in titles.items() if _source_id(key) and isinstance(title, dict)
               and title.get('id') == key}
     title_ids_by_slug = defaultdict(list)
@@ -542,7 +557,7 @@ def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
             title_ids_by_slug[slug].append(key)
     steam_titles = defaultdict(set)
     trainers, local, map_counts = Counter(), Counter(), Counter()
-    groups = defaultdict(list)
+    variants = []
     for key, game in sorted(games.items()):
         if not _source_id(key) or not isinstance(game, dict) or game.get('id') != key:
             trainers['invalid_identity'] += 1
@@ -554,7 +569,20 @@ def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
             continue
         if ids:
             steam_titles[title_id].update(ids)
-        if not isinstance(game.get('trainer'), dict):
+        if isinstance(game.get('trainer'), dict):
+            variants.append((title_id, key, ids))
+
+    selected_titles = None
+    if selected_apps is not None:
+        selected_titles = {title_id for title_id, ids in steam_titles.items() if ids & selected_apps}
+        matched = {app_id for title_id in selected_titles for app_id in steam_titles[title_id]}
+        if unknown := sorted(selected_apps - matched, key=int):
+            raise ValueError(f'Steam app IDs absent from the local catalog: {", ".join(unknown)}.')
+
+    blocked = _blocked_artifacts(library)
+    groups = defaultdict(list)
+    for title_id, key, ids in variants:
+        if selected_titles is not None and title_id not in selected_titles:
             continue
         trainers['candidate'] += 1
         if not ids:
@@ -595,9 +623,11 @@ def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
     if os.path.lexists(manual):
         ordinary_path(manual, directory=True)
         for title_folder in sorted(manual.iterdir()):
+            matches = [title_folder.name] if title_folder.name in titles else title_ids_by_slug[title_folder.name]
+            if selected_titles is not None and not selected_titles.intersection(matches):
+                continue
             if not title_folder.is_dir():
                 continue
-            matches = [title_folder.name] if title_folder.name in titles else title_ids_by_slug[title_folder.name]
             try:
                 ordinary_path(title_folder, directory=True)
             except SOURCE_ERRORS as exc:
@@ -631,11 +661,14 @@ def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
 
     seen = set()
     for row in maps:
-        map_counts['candidate'] += 1
         if not isinstance(row, dict) or not _source_id(row.get('id')) or not _source_id(row.get('titleId')):
+            map_counts['candidate'] += 1
             map_counts['invalid_identity'] += 1
             continue
         title_id, map_id = row['titleId'], row['id']
+        if selected_titles is not None and title_id not in selected_titles:
+            continue
+        map_counts['candidate'] += 1
         key = (title_id, map_id)
         if key in seen:
             map_counts['duplicate'] += 1
@@ -660,7 +693,13 @@ def collect_inventory(root: Path, stage: Path) -> tuple[list[dict], dict]:
 
     if any(not _label(package[field], 150) for package in packages for field in ('title', 'name')):
         raise ValueError('A package has an invalid display title.')
+    scope = {}
+    if selected_apps is not None:
+        available = {app_id for package in packages for app_id in package['steam_app_ids']}
+        if unavailable := sorted(selected_apps - available, key=int):
+            raise ValueError(f'No eligible local packages for Steam app IDs: {", ".join(unavailable)}.')
+        scope = {'steam_app_ids': sorted(selected_apps, key=int), 'selected_titles': len(selected_titles)}
     return sorted(packages, key=lambda entry: entry['id']), {
         'maps': dict(map_counts), 'trainers': dict(trainers), 'owner_trainers': dict(local), 'packages': len(packages),
-        'source_payload_bytes': payload_bytes,
+        'source_payload_bytes': payload_bytes, **scope,
     }

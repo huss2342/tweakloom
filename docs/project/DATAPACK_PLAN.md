@@ -11,7 +11,7 @@ See the [staging guide](DATAPACK_HOSTING.md) for both desktop downloads and the 
 | Project website | GitHub Pages | Product overview, fictional screenshot, setup guidance, and links to the latest Windows and Linux builds. |
 | Tweakloom for Windows | [GitHub Releases](https://github.com/huss2342/tweakloom/releases) | An app-only setup executable named `Tweakloom-Setup-windows-x64.exe` and a portable `Tweakloom-windows-x64.zip`, with the runtime and dependency notices. Check each against [GitHub's 2 GiB limit per asset](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas). |
 | Tweakloom for Linux | GitHub Releases | `Tweakloom-linux-x64.tar.gz` includes the portable Linux app. Players create game entries, import their own mods, and can start compatible Linux x64 tools. |
-| Optional datapack | Dedicated Cloudflare R2 Standard bucket on a public HTTPS [custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/#custom-domains) | One signed catalog, one immutable archive per game and content type, and a separately published catalog URL and signing key fingerprint. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) includes a 10 GB-month Standard storage allowance and free egress. |
+| Optional datapack | Private Cloudflare R2 Standard bucket with a public Cloudflare Pages download gateway | One signed catalog, immutable trainer and map archives, and a published catalog URL and signing key fingerprint. [R2 pricing](https://developers.cloudflare.com/r2/pricing/) includes a 10 GB-month Standard storage allowance and free egress. |
 
 Publish trainer and map exports with redistribution permission. The source
 folders `data/library/` and `Trainers/`, the owner's settings, and harvest
@@ -21,8 +21,8 @@ separate packs from compatible files in those folders. Accounts, subscriptions,
 and an always-on app server are unnecessary for the first rollout. Donations
 remain optional.
 
-Keep approved public feed objects in a dedicated bucket. Sharing a catalog URL
-without listing it on the website still allows anyone with the URL to fetch it.
+Keep approved public feed objects in a dedicated private bucket. The Cloudflare
+Pages gateway serves the catalog and archives to anyone with their URLs.
 An invite-only feed can keep R2 private behind an authenticated gateway. It
 requires sign-in support in the companion, which currently accepts direct
 unauthenticated HTTPS requests. [Cloudflare R2 access and authorization](https://developers.cloudflare.com/r2/api/workers/workers-api-usage/#5-bucket-access-and-privacy)

@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import LargeZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import LargeZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
@@ -17,8 +17,9 @@ from trainerctl.datapacks import MAP_METADATA_MAX_BYTES, parse_map_label
 
 from format import (
     CHUNK, END_RECORD, INVENTORY_NAME, MAP_METADATA_NAME, MAP_PMTILES_NAME, MAX_CATALOG_BYTES, MAX_EXPANDED_BYTES,
-    MAX_FILES, MAX_INVENTORY_BYTES, OPTIONAL_ROW_KEYS, PMTILES_HEADER_BYTES, canonical_json, immutable_path, key_fingerprint,
-    ordinary_path, package_inventory, payload_file_limit, sign_catalog, validate_pmtiles_header, validate_row,
+    MAX_FILES, MAX_INVENTORY_BYTES, OPTIONAL_ROW_KEYS, PMTILES_HEADER_BYTES, RASTER_SUFFIXES, canonical_json,
+    immutable_path, key_fingerprint, ordinary_path, package_inventory, payload_file_limit, sign_catalog,
+    validate_pmtiles_header, validate_row,
 )
 
 PACKAGE_FIELDS = {"id", "game_id", "title", "steam_app_ids", "kind", "version"}
@@ -59,7 +60,10 @@ def _member(name: str, size: int) -> ZipInfo:
     member = ZipInfo(name)
     member.create_system = 3
     member.external_attr = 0o100644 << 16
-    member.compress_type = ZIP_DEFLATED
+    # Raster codecs and PMTiles already encode their data. The trainer's inner
+    # ZIP deliberately stores its payload, so DEFLATE it here for downloads.
+    encoded_raster = name == MAP_PMTILES_NAME or (name.startswith('map/') and Path(name).suffix.lower() in RASTER_SUFFIXES)
+    member.compress_type = ZIP_STORED if encoded_raster else ZIP_DEFLATED
     member.file_size = size
     return member
 

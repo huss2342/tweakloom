@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / '.workbench/datapack-publisher'
 
 
-def local_settings(path: Path, fields: set[str], *, optional: set[str] | None = None) -> dict:
+def local_settings(path: Path, fields: set[str], *, optional: dict[str, type] | None = None) -> dict:
     with ordinary_path(path).open('rb') as file:
         raw = file.read(8193)
     if not 1 <= len(raw) <= 8192:
@@ -31,8 +31,11 @@ def local_settings(path: Path, fields: set[str], *, optional: set[str] | None = 
         settings = json.loads(raw, object_pairs_hook=_unique_fields)
     except (ValueError, RecursionError) as exc:
         raise ValueError('Invalid publisher settings JSON.') from exc
-    if (not isinstance(settings, dict) or not fields <= settings.keys() <= fields | (optional or set())
-            or not all(isinstance(value, str) and value.strip() == value and value for value in settings.values())):
+    optional = optional or {}
+    if (not isinstance(settings, dict) or not fields <= settings.keys() <= fields | optional.keys()
+            or any(not isinstance(value, optional.get(name, str))
+                   or isinstance(value, str) and (not value or value.strip() != value)
+                   for name, value in settings.items())):
         raise ValueError('Invalid publisher settings fields.')
     return settings
 
@@ -64,12 +67,20 @@ def sync_library(root: Path) -> None:
         raise ValueError('Local library sync did not finish successfully. Publication was skipped.')
 
 
-def open_r2(stage_parent: Path):
+def publisher_settings(stage_parent: Path) -> dict:
+    try:
+        return local_settings(stage_parent / 'publisher.json', {'publisher', 'bucket', 'endpoint'},
+                              optional={'max_storage_bytes': str, 'steam_app_ids': list})
+    except FileNotFoundError:
+        return {}
+
+
+def open_r2(stage_parent: Path, settings: dict):
+    if not settings:
+        raise ValueError('Private publisher.json settings are required for R2.')
     from boto3 import client
     from botocore.config import Config
 
-    settings = local_settings(stage_parent / 'publisher.json', {'publisher', 'bucket', 'endpoint'},
-                              optional={'max_storage_bytes'})
     if not re.fullmatch(r'https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com', settings['endpoint']):
         raise ValueError('The publisher needs a Cloudflare R2 S3 endpoint.')
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,61}[a-z0-9]', settings['bucket']):
@@ -82,24 +93,32 @@ def open_r2(stage_parent: Path):
                 aws_access_key_id=credentials['access_key_id'], aws_secret_access_key=credentials['secret_access_key'],
                 config=Config(s3={'addressing_style': 'path'}, request_checksum_calculation='when_required',
                               response_checksum_validation='when_required', retries={'mode': 'standard'}))
-    return r2, settings, read_key(stage_parent / 'signing.key'), int(limit) if limit is not None else None
+    return r2, read_key(stage_parent / 'signing.key'), int(limit) if limit is not None else None
 
 
-def run(root: Path, settings_path: Path, *, inventory_only: bool, dry_run: bool, with_sync: bool = False) -> dict:
-    from owner_inventory import collect_inventory
+def run(root: Path, settings_path: Path, *, inventory_only: bool, dry_run: bool, with_sync: bool = False,
+        steam_app_ids: list[str] | None = None) -> dict:
+    from owner_inventory import collect_inventory, validate_steam_scope
     from publish_r2 import publish_inventory
+    stage_parent = ordinary_path(settings_path, directory=True)
+    settings = publisher_settings(stage_parent)
+    configured = validate_steam_scope(settings.get('steam_app_ids'))
+    extra = validate_steam_scope(steam_app_ids)
+    selection = None
+    if configured is not None or extra is not None:
+        selection = sorted((configured or set()) | (extra or set()), key=int)
+        validate_steam_scope(selection)
     if with_sync:
         sync_library(root)
-    stage_parent = ordinary_path(settings_path, directory=True)
-    connection = None if inventory_only else open_r2(stage_parent)
+    connection = None if inventory_only else open_r2(stage_parent, settings)
     with source_lease(root):
         with TemporaryDirectory(prefix='owner-inventory-', dir=stage_parent) as scratch:
-            packages, summary = collect_inventory(root, Path(scratch))
+            packages, summary = collect_inventory(root, Path(scratch), steam_app_ids=selection)
             result = {'inventory': summary}
             if inventory_only:
                 return result
 
-            r2, settings, key, limit = connection
+            r2, key, limit = connection
             return {**result, **publish_inventory(r2, settings['bucket'], settings['publisher'], packages, key,
                                                   stage_parent=stage_parent, dry_run=dry_run, storage_limit=limit)}
 
@@ -107,13 +126,16 @@ def run(root: Path, settings_path: Path, *, inventory_only: bool, dry_run: bool,
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--settings', type=Path, default=SETTINGS, help='private settings directory')
+    parser.add_argument('--steam-app-id', action='append', dest='steam_app_ids',
+                        help='add a Steam game to the configured source selection (repeatable)')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--sync', action='store_true', help='run the existing owner Sync Library launcher first')
     mode.add_argument('--inventory', action='store_true', help='inspect and validate available local packs')
     mode.add_argument('--dry-run', action='store_true', help='compare with the signed R2 catalog without uploading')
     args = parser.parse_args(argv)
     try:
-        result = run(ROOT, args.settings, inventory_only=args.inventory, dry_run=args.dry_run, with_sync=args.sync)
+        result = run(ROOT, args.settings, inventory_only=args.inventory, dry_run=args.dry_run, with_sync=args.sync,
+                     steam_app_ids=args.steam_app_ids)
     except ImportError:
         print('Datapack publication needs the owner publishing tools and boto3.', file=sys.stderr)
         return 1

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import struct
 import sys
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 from pmtiles.tile import Compression, TileType
@@ -13,6 +13,7 @@ from trainerctl import mod_store
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
+    import owner_inventory
     from format import extract_package
     from owner_inventory import collect_inventory
     from publish import write_package
@@ -128,6 +129,14 @@ def test_orders_stable_game_packs_and_exports_no_local_consent(library):
                             package['files'])
         target = stage / f"check-{package['id']}"
         assert set(extract_package(stage / row['path'], target, row)) == {'pack.json', *package['files']}
+        with ZipFile(stage / row['path']) as archive:
+            methods = {member.filename: member.compress_type for member in archive.infolist()}
+            assert methods['pack.json'] == ZIP_DEFLATED
+            if package['kind'] == 'map':
+                assert methods['map/metadata.json'] == ZIP_DEFLATED
+                assert methods['map/tiles/1/0/0.png'] == ZIP_STORED
+            else:
+                assert methods[mod_store.MANAGED_PACKAGE] == ZIP_DEFLATED
 
     map_files = packages[0]['files']
     assert 'map/tiles/1/0/0.png' in map_files and all(not name.endswith('.exe') for name in map_files)
@@ -227,6 +236,13 @@ def test_uses_local_pmtiles_selection_and_strips_image_source_secrets(library):
         {'available': True, 'path': 'assets/photo.png', 'url': '/photo.png'},
     ]
     assert 'private' not in files['map/content.json'].read_text()
+    row = write_package(stage, {**{key: value for key, value in packages[0].items() if key != 'files'}, 'version': 1},
+                        files)
+    archive_path = stage / row['path']
+    with ZipFile(archive_path) as archive:
+        assert archive.getinfo('map/tiles/map.pmtiles').compress_type == ZIP_STORED
+        assert archive.getinfo('map/assets/photo.png').compress_type == ZIP_STORED
+    assert 'map/tiles/map.pmtiles' in extract_package(archive_path, stage / 'pmtiles-check', row)
 
 
 def test_exports_typed_map_and_trainer_fields_without_nested_source_values(library):
@@ -296,3 +312,40 @@ def test_rejects_nested_values_in_runtime_control_fields(library):
     packages, counts = collect_inventory(root, stage)
     assert packages == []
     assert counts['trainers']['unsupported_blueprint'] == 1
+
+
+def test_scoped_inventory_reads_only_selected_titles_and_keeps_matching_variants(library, monkeypatch):
+    root, data, stage, catalog, catalog_path = library
+    catalog['titles']['2'] = {'id': '2', 'name': 'Other game', 'slug': 'other-game'}
+    catalog['games']['11'] = raw_game('11', app_id='44')
+    catalog['games']['12'] = {**raw_game('12', app_id='84'), 'titleId': '2'}
+    catalog['maps'].append({'id': '9', 'titleId': '2'})
+    save(catalog_path, catalog)
+    standard_trainer(data, catalog['games']['10'])
+    standard_trainer(data, catalog['games']['11'])
+    owner_trainer(root)
+    game_map(data)
+    (root / 'Trainers/other-game/another-trainer').mkdir(parents=True)
+    read_json = owner_inventory._json
+
+    def guard(path, limit):
+        relative = path.relative_to(root).as_posix()
+        assert not relative.startswith(('data/library/games/2/', 'data/library/maps/2/', 'Trainers/other-game/'))
+        return read_json(path, limit)
+
+    monkeypatch.setattr(owner_inventory, '_json', guard)
+    packs, summary = collect_inventory(root, stage, steam_app_ids=['44'])
+    assert [pack['id'] for pack in packs] == ['map-1-8', 'owner-1-field-kit', 'trainer-1-3']
+    assert all(pack['steam_app_ids'] == ['42', '44'] for pack in packs)
+    assert summary['steam_app_ids'] == ['44'] and summary['selected_titles'] == 1
+    assert summary['maps']['candidate'] == 1 and summary['trainers']['candidate'] == 2
+
+
+@pytest.mark.parametrize(('scope', 'message'), [([], 'Enter 1 to'), (['42', '42'], 'repeats an ID'),
+                                                (['4294967296'], '32-bit'), (['007'], '32-bit'),
+                                                (['84'], 'absent from the local catalog'),
+                                                (['42'], 'No eligible local packages')])
+def test_scope_rejects_invalid_unknown_and_unusable_games(library, scope, message):
+    root, _, stage, _, _ = library
+    with pytest.raises(ValueError, match=message):
+        collect_inventory(root, stage, steam_app_ids=scope)
