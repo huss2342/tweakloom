@@ -61,7 +61,7 @@ def test_refresh_console_mode_names_each_step(monkeypatch, capsys, tmp_path):
 
     refresh = helpers.module('refresh_library')
     monkeypatch.setattr(refresh, 'ROOT', tmp_path)
-    (tmp_path / 'data/library').mkdir(parents=True)
+    (tmp_path / 'data/library/titles').mkdir(parents=True)
     monkeypatch.setattr(refresh.subprocess, 'run', lambda argv, **kw: SimpleNamespace(returncode=0))
     assert refresh.main([]) == 0
     out = capsys.readouterr().out

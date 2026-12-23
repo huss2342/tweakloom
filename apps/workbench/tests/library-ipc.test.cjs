@@ -87,7 +87,7 @@ test('only the current catalog main document can opt in to live native refresh',
   assert.equal(f.service.hasSubscriber(), false);
 });
 
-test('preload exposes one fixed invocation and event subscription, strips event, blocks subframes', async () => {
+test('preload exposes fixed library channels, validates arguments, strips events and blocks subframes', async () => {
   const source = await fs.readFile(path.join(__dirname, '../desktop/preload.cjs'), 'utf8');
   let bridge;
   const listeners = new Map();
@@ -106,11 +106,19 @@ test('preload exposes one fixed invocation and event subscription, strips event,
   vm.runInNewContext(source, context);
   assert.equal(bridge.name, 'tweakloomLibrary');
   assert.deepEqual(Object.keys(bridge.value).sort(),
-    ['installedGames', 'onInstalledGamesChanged', 'onRunningGameChanged',
+    ['addGame', 'installedGames', 'onInstalledGamesChanged', 'onRunningGameChanged',
       'runningGame']);
   await bridge.value.installedGames();
-  assert.deepEqual(requests, [['tweakloom:installed-games:get']]);
   assert.throws(() => bridge.value.installedGames('arbitrary path'), /arguments/i);
+  const gameName = 'Example Game';
+  await bridge.value.addGame(gameName);
+  for (const args of [[], [{ name: gameName }], ['a'.repeat(201)], [gameName, 'unexpected']]) {
+    assert.throws(() => bridge.value.addGame(...args), /accepts a game name/i);
+  }
+  assert.deepEqual(requests, [
+    ['tweakloom:installed-games:get'],
+    ['tweakloom:library:add-game', gameName],
+  ]);
   let callbackArguments;
   const unsubscribe = bridge.value.onInstalledGamesChanged((...args) => { callbackArguments = args; });
   const event = { sender: { privileged: true } };
