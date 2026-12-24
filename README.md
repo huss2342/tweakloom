@@ -205,7 +205,3 @@ Machine-local and never in Git: `data/library/` (the library), `Trainers/` (trai
 - [Authoring guide](docs/trainer-controls-authoring.md): add trainers, Arrange, write and update a Lua trainer.
 - [Lua trainer host and code-first Lua](docs/owner-host-contract.md) and [Cheat Engine tables](docs/cheat-engine-bridge.md).
 - [Project notes](notes.md) and [instructions for AI agents](AGENTS.md).
-
-## License
-
-Tweakloom's source is [MIT licensed](LICENSE). Runtime dependencies and separately obtained library files keep their own terms.
