@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import stat
 from sys import float_info
 from urllib.parse import unquote, urlsplit
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
@@ -17,12 +16,14 @@ from trainerctl.datapacks import parse_map_label
 from trainerctl.files import PlainDirectories
 from trainerctl.library_layout import LIBRARY_ROOT, RAW_CATALOG_PATH
 from trainerctl.mirror_map_tiles import effective_tile_source
-from trainerctl.mirror_maps import MAX_ZOOM, _colour, _loose_tiles, _pin_image_path, _unsafe
+from trainerctl.mirror_maps import MAX_ZOOM, _colour, _image_index, _loose_tiles, _pin_image, _pin_image_path, _unsafe
 
 from format import (CHUNK, MAP_JSON_MAX_BYTES, MAP_METADATA_MAX_BYTES, MAP_METADATA_NAME,
                     MAP_PMTILES_NAME, MAX_FILES, MAX_PACKAGE_BYTES, PMTILES_HEADER_BYTES,
                     _label, _payload_path, canonical_json, ordinary_path, payload_file_limit,
                     validate_pmtiles_header)
+from package_writer import CachedPinImage, raster_info
+from trainerctl.sync_control import checkpoint
 
 
 CATALOG_LIMIT = 64 << 20
@@ -302,13 +303,24 @@ def _owner_source(directory: Path, title_id: str, folder_title: str, blocked: tu
     return mod_id, name, format_name, entry, payload
 
 
-def _raster_size(path: Path, plain: PlainDirectories) -> int:
-    plain.require(path.parent)
-    info = path.lstat()
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-            or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+def _raster_source(directory: Path, name: str, plain: PlainDirectories, image_url: str | None):
+    path = directory / name.removeprefix('map/')
+    try:
+        return path, raster_info(path, plain).st_size
+    except ValueError:
+        if not image_url:
+            raise Skipped('unsafe_file') from None
+    # Sync uses SHA-256 of the original URL for both filenames. Verify
+    # the exact cache entry and account for all links before reading.
+    digest = hashlib.sha256(image_url.encode()).hexdigest()
+    if name != f'map/assets/{digest}.webp':
         raise Skipped('unsafe_file')
-    return info.st_size
+    cache = directory.parents[2] / '_assets/images' / digest[:2] / path.name
+    pair = CachedPinImage(path, cache)
+    try:
+        return pair, raster_info(pair, plain).st_size
+    except (ValueError, FileNotFoundError):
+        raise Skipped('unsafe_file') from None
 
 
 def _image_reference(value: object) -> str | None:
@@ -393,6 +405,16 @@ def _zooms(metadata: object) -> dict:
             if _finite(value := values.get(key)) and 0 <= value <= MAX_ZOOM}
 
 
+def _displayed_images(images: list[dict], pins: dict, directory: Path) -> list[dict]:
+    # The source may keep several resolutions for every pin. Reuse the
+    # offline renderer's exact URL/ID and resolution preference. Selected
+    # files still pass the same path and size checks as every other asset.
+    index = _image_index(images)
+    selected = {_pin_image(pin['properties'], index, directory, lookup=lambda path: path)
+                for pin in pins['features']}
+    return [row for row in images if row['path'] in selected]
+
+
 def _map_files(directory: Path, work: Path, title_id: str, row: dict) -> tuple[str, dict, int]:
     source_label = _json(directory / 'metadata.json', MAP_METADATA_MAX_BYTES)
     if (source_label.get('id', row['id']) != row['id']
@@ -422,12 +444,11 @@ def _map_files(directory: Path, work: Path, title_id: str, row: dict) -> tuple[s
     total = 0
     plain = PlainDirectories()
 
-    def include(name: str) -> None:
+    def include(name: str, source=None) -> None:
         nonlocal total
         if not _payload_path('map', name) or name in files:
             raise Skipped('invalid_metadata')
-        path = directory / name.removeprefix('map/')
-        size = _raster_size(path, plain)
+        path, size = source or _raster_source(directory, name, plain, None)
         if not 1 <= size <= payload_file_limit(name) or len(files) >= MAX_FILES - 8:
             raise Skipped('size_limit')
         files[name] = path
@@ -462,6 +483,7 @@ def _map_files(directory: Path, work: Path, title_id: str, row: dict) -> tuple[s
         offline_source.update(type='xyz', scheme='xyz')
 
     local_images = []
+    image_sources = {}
     image_rows = images.get('images')
     for record in image_rows if isinstance(image_rows, list) else ():
         if not isinstance(record, dict) or not record.get('available'):
@@ -471,18 +493,29 @@ def _map_files(directory: Path, work: Path, title_id: str, row: dict) -> tuple[s
             relative = relative.split('/', 3)[3]
         if (isinstance(relative, str) and relative.startswith('assets/') and _payload_path('map', 'map/' + relative)
                 and not _unsafe(unquote(relative)) and url is not None):
-            name = f'map/{relative}'
-            if name not in files:
-                include(name)
             local_images.append({'path': relative, 'url': url, 'available': True})
-    try:
-        include('map/thumbnail.webp')
-    except FileNotFoundError:
-        pass
+            if relative not in image_sources:
+                image_sources[relative] = _raster_source(directory, 'map/' + relative, plain, record['url'])
     try:
         pins = _pin_records(_json(directory / 'pins.geojson', MAP_JSON_MAX_BYTES))
     except FileNotFoundError:
         pins = None
+    asset_bytes = sum(size for _, size in image_sources.values())
+    if pins and (len(files) + len(image_sources) >= MAX_FILES - 8 or total + asset_bytes >= MAX_PACKAGE_BYTES):
+        local_images = _displayed_images(local_images, pins, directory)
+    for image in local_images:
+        name = 'map/' + image['path']
+        if name not in files:
+            include(name, image_sources[image['path']])
+    try:
+        include('map/thumbnail.webp')
+    except FileNotFoundError:
+        pass
+    except Skipped as exc:
+        # Sync may hard-link the optional preview to its artwork cache.
+        # Leave linked files out of exports without losing the offline map.
+        if str(exc) != 'unsafe_file':
+            raise
     if not (offline_tiles or MAP_PMTILES_NAME in files or pins and pins['features']):
         raise Skipped('missing_raster')
 
@@ -582,6 +615,7 @@ def collect_inventory(root: Path, stage: Path, *, steam_app_ids: list[str] | Non
     blocked = _blocked_artifacts(library)
     groups = defaultdict(list)
     for title_id, key, ids in variants:
+        checkpoint()
         if selected_titles is not None and title_id not in selected_titles:
             continue
         trainers['candidate'] += 1
@@ -601,6 +635,7 @@ def collect_inventory(root: Path, stage: Path, *, steam_app_ids: list[str] | Non
     packages = []
     payload_bytes = 0
     for (title_id, trainer_id), candidates in sorted(groups.items()):
+        checkpoint()
         ids, (_, digest, entry, source, normalized) = candidates[0]
         if any((candidate[1], candidate[-1]) != (digest, normalized) for _, candidate in candidates[1:]):
             trainers['conflicting_identity'] += len(candidates)
@@ -661,6 +696,7 @@ def collect_inventory(root: Path, stage: Path, *, steam_app_ids: list[str] | Non
 
     seen = set()
     for row in maps:
+        checkpoint()
         if not isinstance(row, dict) or not _source_id(row.get('id')) or not _source_id(row.get('titleId')):
             map_counts['candidate'] += 1
             map_counts['invalid_identity'] += 1

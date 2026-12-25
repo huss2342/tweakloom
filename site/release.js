@@ -58,19 +58,3 @@ async function showLatestRelease() {
 showLatestRelease().catch(() => {
   // The default download links work independently of the version lookup.
 });
-
-const catalogUrl = document.getElementById('catalog-url');
-const copyButton = document.getElementById('copy-catalog-url');
-const copyStatus = document.getElementById('copy-status');
-copyButton.hidden = false;
-copyButton.addEventListener('click', async () => {
-  copyStatus.textContent = '';
-  try {
-    await navigator.clipboard.writeText(catalogUrl.value);
-    copyStatus.textContent = 'Catalog URL copied.';
-  } catch {
-    catalogUrl.focus();
-    catalogUrl.select();
-    copyStatus.textContent = 'URL selected. Use your browser’s Copy command.';
-  }
-});

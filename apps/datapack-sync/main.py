@@ -1,8 +1,10 @@
-"""Separate HTTPS companion. The desktop communicates with it over local stdin/stdout."""
+"""Separate download companion. The desktop communicates over local stdin/stdout."""
 from __future__ import annotations
 
 from copy import deepcopy
+import base64
 import json
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -22,23 +24,27 @@ from trainerctl.library_covers import acquire_lease
 from trainerctl.library_layout import HARVEST_LOCK, SYNC_GUARD, SYNC_GUARD_MAX_BYTES, SYNC_LEASE_ENV
 from trainerctl.mod_store import ModStoreError
 
-from format import extract_package, verify_catalog
+from format import extract_package, ordinary_path, verify_catalog
+from peer_runtime import Cancelled, download_selected, peer_blocked
+from torrent_feed import verify_torrent
 from planner import plan
 from store import (clear_refresh, digest, health, hex_id, managed_root, pending_refresh, publish_state,
                    queue_refresh, reclaim, source_pins, stage_object, state_at)
 from transport import fetch_catalog, fetch_package, normalize_catalog_url
 
 # Keep in step with datapack-ipc.cjs. A catalog can have 10,000 IDs of 64 bytes each.
-MAX_REQUEST = 4 * 1024 * 1024
+MAX_REQUEST = 16 * 1024 * 1024  # includes at most 8 MiB of Base64-wrapped torrent metadata
 TRAINER_STAGING_BYTES = 65 * 1024 * 1024
 CATALOG_READY = frozenset({"installed", "all", "custom"})
-OFFICIAL_KEYS = {
-    "https://tweakloom-datapacks.pages.dev/catalog.json":
+# Match the legacy feed by store.digest(url) without distributing its URL.
+LEGACY_KEYS_BY_URL_DIGEST = {
+    "14e2e67c8d93ec15e6fb45a9f2a545e87a74340b32404886a09f68915e40a71e":
         "0efd5318b19a1e62f699691267277c0a575e27ef16d904f1d3e06fb19fd0e7cd",
 }
 REQUEST_FIELDS = frozenset({"operation", "url", "fingerprint", "mode", "selected", "kinds",
                             "excluded_games", "excluded_packages",
-                            "repairs", "removals", "verify", "steam_ids", "scan_complete", "token", "offline"})
+                            "repairs", "removals", "verify", "steam_ids", "scan_complete", "token", "offline",
+                            "peer_consent", "torrent_file"})
 
 
 class SyncError(ValueError):
@@ -47,12 +53,14 @@ class SyncError(ValueError):
         super().__init__(code)
 
 
-def read_request(stream):
-    data = stream.read(MAX_REQUEST + 1)
+def read_request(stream, *, interactive=False):
+    data = stream.readline(MAX_REQUEST + 1) if interactive else stream.read(MAX_REQUEST + 1)
     if not data or len(data) > MAX_REQUEST:
         raise SyncError("BAD_REQUEST")
     value = json.loads(data)
     if not isinstance(value, dict) or value.keys() - REQUEST_FIELDS:
+        raise SyncError("BAD_REQUEST")
+    if len(data) > 4 * 1024**2 and "torrent_file" not in value:
         raise SyncError("BAD_REQUEST")
     return value
 
@@ -65,6 +73,15 @@ def source_list(state):
 
 
 def get_catalog(request, read_catalog):
+    if "torrent_file" in request:
+        try:
+            if request.get("url") or not isinstance(request["torrent_file"], str):
+                raise ValueError("Choose one source.")
+            catalog = verify_torrent(base64.b64decode(request["torrent_file"], validate=True))
+            # Never persist local paths or trust renderer-supplied source identifiers.
+            return "torrent:" + catalog["fingerprint"], catalog
+        except (TypeError, ValueError) as exc:
+            raise SyncError("CATALOG_INVALID") from exc
     try:
         url = normalize_catalog_url(request.get("url"))
     except (TypeError, ValueError) as exc:
@@ -74,6 +91,8 @@ def get_catalog(request, read_catalog):
     except (OSError, ValueError) as exc:
         raise SyncError("CATALOG_UNAVAILABLE") from exc
     try:
+        if raw.startswith(b"d") or url.lower().endswith(".torrent"):
+            return url, verify_torrent(raw)
         return url, verify_catalog(raw)
     except (TypeError, ValueError) as exc:
         raise SyncError("CATALOG_INVALID") from exc
@@ -103,12 +122,13 @@ def preview(root, before, url, catalog, request):
     if claimed not in (None, "") and (not hex_id(claimed) or claimed != fingerprint):
         raise SyncError("KEY_MISMATCH")
     active_keys = set(source_pins(before).get(url, ()))
-    if not active_keys and url in OFFICIAL_KEYS:
-        active_keys = {OFFICIAL_KEYS[url]}
+    if not active_keys and (legacy_key := LEGACY_KEYS_BY_URL_DIGEST.get(digest(url))):
+        active_keys = {legacy_key}
     known_key = active_keys == {fingerprint}
     key_changed = bool(active_keys) and not known_key
     manually_verified = claimed == fingerprint
-    verification_required = key_changed and not manually_verified
+    torrent = catalog.get("torrent")
+    verification_required = (key_changed or bool(torrent) and not known_key) and not manually_verified
     mode = request.get("mode", "installed")
     verify = request.get("verify", False)
     scan_complete = request.get("scan_complete", False)
@@ -138,18 +158,25 @@ def preview(root, before, url, catalog, request):
     result["refresh_pending"] = pending_refresh(root, before) is not None
     # The same catalog payload can be signed by a different key. Bind the
     # exact key and verification mode to the user's installation review.
+    peer_transfer = bool(torrent and result["download_bytes"])
+    if peer_transfer:
+        result["disk_bytes"] += 64 * 1024**2  # isolated native worker
     token = digest([url, fingerprint, catalog["digest"], manually_verified,
+                    hashlib.sha256(torrent).hexdigest() if torrent else None,
                     verification_required, before, result, sorted(ids)])
     return {**result, "publisher": catalog["publisher"], "fingerprint": fingerprint,
-            "trusted": manually_verified or known_key, "key_changed": verification_required,
+            "trusted": manually_verified or known_key, "key_changed": key_changed and not manually_verified,
+            "torrent": bool(torrent), "peer_transfer": peer_transfer,
             "verification_required": verification_required, "token": token}
 
 
 def refresh(project):
     env = {**os.environ, SYNC_LEASE_ENV: str(os.getpid())}
+    # A cancellation watcher can still be reading the desktop's stdin pipe.
+    # On Windows another interpreter can block at startup if it inherits it.
     process = subprocess.run(
         [sys.executable, "-I", "-S", str(project / "tools/refresh_library.py"), "--after-sync", "--json"],
-        cwd=project, env=env, timeout=300, capture_output=True, check=False,
+        cwd=project, env=env, stdin=subprocess.DEVNULL, timeout=300, capture_output=True, check=False,
     )
     return process.returncode == 0
 
@@ -176,6 +203,11 @@ def apply(project, root, before, url, catalog, request, read_package, run_refres
         raise SyncError("TRUST_REQUIRED")
     if not hex_id(request.get("token")) or request["token"] != reviewed["token"]:
         raise SyncError("PREVIEW_CHANGED")
+    if reviewed["peer_transfer"] and request.get("peer_consent") is not True:
+        raise SyncError("PEER_CONSENT")
+    if reviewed["peer_transfer"] and peer_blocked(project):
+        # A publisher must never accidentally join their own swarm outside the VPN container.
+        raise SyncError("OWNER_PEER_BLOCKED")
     if not reviewed["actions"] and not reviewed["refresh_pending"]:
         return {"ok": True, "applied": 0, "preserved": 0, "refreshed": True}
     if catalog["fingerprint"] not in before["sources"] and len(before["sources"]) >= 64:
@@ -225,6 +257,16 @@ def apply(project, root, before, url, catalog, request, read_package, run_refres
         try:
             with TemporaryDirectory(dir=root / "staging", prefix="sync-") as working:
                 work = Path(working)
+                if reviewed["peer_transfer"]:
+                    selected = [a["id"] for a in reviewed["actions"] if a["action"] != "remove"]
+                    try:
+                        download_selected(project, work, catalog, selected)
+                    except Cancelled as exc:
+                        raise SyncError("PEER_CANCELLED") from exc
+                    except (OSError, ValueError) as exc:
+                        raise SyncError("PEER_RUNTIME") from exc
+                    except subprocess.SubprocessError as exc:
+                        raise SyncError("PEER_FAILED") from exc
                 for index, action in enumerate(reviewed["actions"]):
                     key = action["id"]
                     if key in source["packages"]:
@@ -234,7 +276,10 @@ def apply(project, root, before, url, catalog, request, read_package, run_refres
                     row = by_id[key]
                     archive, staged = work / f"{index}.zip", work / f"{index}-files"
                     try:
-                        read_package(url, row, archive)
+                        if reviewed["peer_transfer"]:
+                            archive = ordinary_path(work / "tweakloom" / row["path"])
+                        else:
+                            read_package(url, row, archive)
                         files = extract_package(archive, staged, row)
                         if row["kind"] == "trainer":
                             from trainerctl.mod_store import stage_managed_trainer
@@ -284,13 +329,17 @@ def execute(project, request, *, read_catalog=fetch_catalog, read_package=fetch_
     else:
         url, catalog = get_catalog(request, read_catalog)
     if operation == "preview":
-        return {"ok": True, **preview(root, before, url, catalog, request)}
+        review = preview(root, before, url, catalog, request)
+        # Local display only. Never accept a path from a descriptor or renderer.
+        # Free space changes between preview and Apply, which checks it again.
+        return {"ok": True, **review, "peer_blocked": review["torrent"] and peer_blocked(project),
+                "destination": str(root), "free_bytes": shutil.disk_usage(project).free}
     return apply(project, root, before, url, catalog, request, read_package, run_refresh)
 
 
 def main():
     try:
-        response = execute(PROJECT, read_request(sys.stdin.buffer))
+        response = execute(PROJECT, read_request(sys.stdin.buffer, interactive=sys.argv[1:] == ["--peer-channel"]))
     except SyncError as error:
         response = {"ok": False, "code": error.code}
     except (OSError, TypeError, ValueError, subprocess.SubprocessError):

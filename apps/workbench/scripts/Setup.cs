@@ -47,7 +47,7 @@ internal static class Setup
         if (parent == null || destination.Length <= Path.GetPathRoot(destination).Length)
             throw new IOException("Choose an install folder inside a writable directory.");
         RequireDirectory(parent.FullName);
-        EnsureAbsent(destination);
+        bool repair = ExistingInstall(destination);
 
         using (var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("Tweakloom.zip"))
         {
@@ -62,7 +62,7 @@ internal static class Setup
             using (var archive = new ZipArchive(payload, ZipArchiveMode.Read))
             {
                 CheckEntries(archive);
-                Extract(archive, parent.FullName, destination);
+                Extract(archive, parent.FullName, destination, repair);
             }
         }
     }
@@ -103,7 +103,7 @@ internal static class Setup
             throw new InvalidDataException("The setup archive is incomplete or has an invalid file inventory.");
     }
 
-    private static void Extract(ZipArchive archive, string parent, string destination)
+    private static void Extract(ZipArchive archive, string parent, string destination, bool repair)
     {
         string temporary = Path.Combine(parent, ".tweakloom-setup-" + Guid.NewGuid().ToString("N"));
         var files = new List<string>();
@@ -140,6 +140,11 @@ internal static class Setup
                 }
             }
             RequireDirectory(temporary);
+            if (repair)
+            {
+                Repair(destination, temporary, files, folderOrder);
+                return;
+            }
             EnsureAbsent(destination);
             Directory.Move(temporary, destination);
             published = true;
@@ -152,6 +157,100 @@ internal static class Setup
                 for (int index = folderOrder.Count - 1; index >= 0; index--)
                     TryRemove(folderOrder[index], true);
             }
+        }
+    }
+
+    private static bool Exists(string path)
+    {
+        try { File.GetAttributes(path); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
+    private static bool OrdinaryFile(string path)
+    {
+        if (!Exists(path)) return false;
+        RequireDirectory(Path.GetDirectoryName(path));
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new IOException("An app file is a link or directory. Repair cannot continue.");
+        return true;
+    }
+
+    internal static bool ExistingInstall(string destination)
+    {
+        if (!Exists(destination)) return false;
+        RequireDirectory(destination);
+        // Recognize older releases too, including a missing launcher or damaged desktop.
+        var anchors = new[] { "Tweakloom.exe", @"app\Tweakloom Workbench.exe", @"app\resources\app.asar",
+                              @"app\portable-manifest.json", @"app\portable-location.json",
+                              @"apps\datapack-sync\main.py", @"src\trainerctl\__init__.py" };
+        var found = anchors.Where(name => OrdinaryFile(Path.Combine(destination, name))).ToList();
+        if (Exists(Path.Combine(destination, ".git")) || Exists(Path.Combine(destination, @"apps\workbench")) ||
+            found.Count < 2 || !found.Any(name => name.EndsWith(".exe") || name == @"app\portable-manifest.json"))
+            throw new IOException("This folder already exists and isn't a Tweakloom installation. Choose another folder.");
+        return true;
+    }
+
+    private static void Repair(string destination, string temporary, List<string> files, List<string> folders)
+    {
+        // Replace only the validated payload. Never walk or remove the user's library,
+        // trainers, settings, or unrelated files in the installation directory.
+        if (!ExistingInstall(destination)) throw new IOException("The installation moved. Try again.");
+        using (var guard = new FileStream(Path.Combine(destination, ".tweakloom-repair.lock"), FileMode.CreateNew,
+                                         FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+        {
+            var rollback = new Stack<Action>();
+            var backups = new List<string>();
+            try
+            {
+                foreach (string staged in folders.Skip(1))
+                {
+                    string folder = destination + staged.Substring(temporary.Length);
+                    RequireDirectory(Path.GetDirectoryName(folder));
+                    if (!Exists(folder))
+                    {
+                        CreateFolder(folder);
+                        rollback.Push(() => TryRemove(folder, true));
+                    }
+                    RequireDirectory(folder);
+                }
+                // Take the launcher out of service first and publish it last.
+                string launcher = Path.Combine(temporary, "Tweakloom.exe");
+                foreach (string staged in files.OrderByDescending(path => path == launcher))
+                {
+                    string target = destination + staged.Substring(temporary.Length);
+                    RequireDirectory(Path.GetDirectoryName(target));
+                    if (OrdinaryFile(target))
+                    {
+                        string previous = Path.Combine(temporary, "previous-" + backups.Count);
+                        File.Move(target, previous);
+                        backups.Add(previous);
+                        rollback.Push(() => File.Move(previous, target));
+                    }
+                }
+                foreach (string staged in files.OrderBy(path => path == launcher))
+                {
+                    string source = staged;
+                    string target = destination + staged.Substring(temporary.Length);
+                    RequireDirectory(Path.GetDirectoryName(target));
+                    File.Move(source, target);
+                    rollback.Push(() => File.Move(target, source));
+                }
+            }
+            catch (Exception error)
+            {
+                bool recovered = true;
+                while (rollback.Count != 0)
+                {
+                    try { rollback.Pop()(); }
+                    catch (IOException) { recovered = false; }
+                    catch (UnauthorizedAccessException) { recovered = false; }
+                }
+                if (!recovered)
+                    throw new IOException("Repair could not restore every file. Recovery files are in " + temporary, error);
+                throw new IOException("Repair stopped. Close Tweakloom and any sync, check folder access and try again.", error);
+            }
+            foreach (string backup in backups) TryRemove(backup, false);
         }
     }
 
@@ -268,16 +367,27 @@ internal sealed class SetupWindow : Form
         layout.Controls.Add(buttons, 0, 3);
         layout.SetColumnSpan(buttons, 2);
         Controls.Add(layout);
+        folder.TextChanged += delegate { UpdateAction(); };
+        UpdateAction();
+    }
+
+    private void UpdateAction()
+    {
+        bool repair = Directory.Exists(folder.Text.Trim());
+        install.Text = repair ? "Repair" : "Install";
+        status.Text = repair ? "Repair replaces Tweakloom files and keeps your trainers, maps and settings." : "";
     }
 
     private void BrowseClicked(object sender, EventArgs args)
     {
         using (var dialog = new FolderBrowserDialog())
         {
-            dialog.Description = "Choose where to create the Tweakloom folder.";
+            dialog.Description = "Choose a Tweakloom installation to repair or its parent folder.";
             dialog.SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (dialog.ShowDialog(this) == DialogResult.OK)
-                folder.Text = Path.Combine(dialog.SelectedPath, "Tweakloom");
+                folder.Text = File.Exists(Path.Combine(dialog.SelectedPath, "Tweakloom.exe")) ||
+                    File.Exists(Path.Combine(dialog.SelectedPath, @"app\portable-manifest.json"))
+                    ? dialog.SelectedPath : Path.Combine(dialog.SelectedPath, "Tweakloom");
         }
     }
 
@@ -286,7 +396,7 @@ internal sealed class SetupWindow : Form
         var destination = folder.Text.Trim();
         working = true;
         folder.Enabled = browse.Enabled = install.Enabled = cancel.Enabled = false;
-        status.Text = "Installing Tweakloom...";
+        status.Text = Directory.Exists(destination) ? "Repairing Tweakloom..." : "Installing Tweakloom...";
         try
         {
             await Task.Run(() => Setup.Install(destination));

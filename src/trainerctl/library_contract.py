@@ -37,7 +37,8 @@ from .library_layout import (COVER_INDEX, COVER_LEASE, COVER_LEASE_MAX_BYTES, CO
                              TRAINER_RECORD, TRAINERLIB_RUNTIME)
 
 CONTRACT_NAME = 'tweakloom-library-sync'
-VERSION = '1.6'  # 1.6: optional companion-owned datapacks
+VERSION = '1.7'  # 1.7: owner-side guard for peer downloads
+# 1.6: optional companion-owned datapacks
 # 1.5: run approvals are stored outside the trainer files
 # 1.4: added trainers live in Trainers/ and the Labs store is retired
 # 1.3: scrub stage writes _meta/scrub-ledger.json and its report
@@ -140,6 +141,7 @@ USER_STORES = (
     ('.workbench/native-sessions/current.json', 'trainer session restore journal'),
     ('.workbench/native-sessions/start-timings.json', 'trainer start timings'),
     ('.workbench/cheat-engine.json', "where the owner's Cheat Engine is (mods-ipc.cjs)"),
+    ('.workbench/block-peer-downloads', 'owner policy preventing peer downloads outside the VPN seeder'),
     (TITLE_IDENTITY_REGISTRY, 'stable title IDs that favorites and covers depend on'),
     ('.workbench/mirror.toml', 'machine-local library settings'),
     ('.workbench/state.sqlite3', 'port intent records'),

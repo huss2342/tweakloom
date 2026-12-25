@@ -77,6 +77,8 @@ jobs:
       - name: Install the pinned maintenance dependencies
         run: >-
           python -m pip install --only-binary=:all: --require-hashes -r tools/maintenance-requirements.txt
+      - name: Verify and cache the pinned Windows peer runtime
+        run: python apps/datapack-sync/prepare_peer.py
       - name: Install the locked desktop dependencies
         working-directory: apps/workbench
         run: npm ci

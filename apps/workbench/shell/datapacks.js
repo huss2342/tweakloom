@@ -18,7 +18,8 @@ const modeInputs = [...document.querySelectorAll('input[name="game-mode"]')];
 const selectedCount = byId('selected-count');
 const chosenGames = new Set();
 const excludedGames = { installed: new Set(), all: new Set() };
-const repairGames = new Set();
+const excludedPacks = { installed: new Set(), all: new Set(), custom: new Set() };
+const repairPacks = new Set();
 const removeGames = new Set();
 const expandedGames = new Set();
 const DOWNLOADABLE = new Set(['available', 'update', 'missing']);
@@ -29,12 +30,11 @@ let sources = [];
 let currentUrl = '';
 let comparedFingerprint = '';
 let offlineSource = null;
+let torrentFile = '';
 let catalog = null;
 let games = [];
 let page = 0;
 let reviewed = null;
-let previousMode = 'installed';
-let customInitialized = false;
 
 const MESSAGE = {
   BAD_URL: 'Enter a public HTTPS catalog address.',
@@ -48,6 +48,11 @@ const MESSAGE = {
   LIBRARY_BUSY: 'The local library is being refreshed. Try again when it finishes.',
   DISK_SPACE: 'There is not enough free space for these changes.',
   PACKAGE_INVALID: 'A download could not be verified. The current library is unchanged.',
+  PEER_CONSENT: 'Review the BitTorrent privacy notice before connecting.',
+  PEER_CANCELLED: 'Download canceled. No new packs were installed.',
+  OWNER_PEER_BLOCKED: 'Peer downloads are blocked on this PC to protect the publisher’s IP address. You can preview the torrent offline. Use the VPN seeder for sharing.',
+  PEER_RUNTIME: 'The BitTorrent component is missing or damaged. Repair this copy of Tweakloom.',
+  PEER_FAILED: 'The torrent stalled or failed. Check for available seeders and retry. No new packs were installed.',
   SYNC_FAILED: 'Sync could not finish. Review the catalog again before retrying.',
   SYNC_HELPER_MISSING: 'The Sync companion is unavailable in this copy of Tweakloom.',
   SYNC_BUSY: 'A download operation is already running.',
@@ -100,11 +105,42 @@ function gameSelected(game, selection) {
   return (selection === 'all' || game.matched) && !excludedGames[selection].has(game.id);
 }
 
+function selectable(item, selection) {
+  return DOWNLOADABLE.has(item.status) && (selection !== 'installed' || item.matched);
+}
+
 function packageSelected(item, game, selection) {
   return !removeGames.has(game.id) && (
-    (repairGames.has(game.id) && item.managed && item.status !== 'unavailable') ||
-    (DOWNLOADABLE.has(item.status) && gameSelected(game, selection) && (selection !== 'installed' || item.matched))
+    (repairPacks.has(item.id) && item.managed && item.status !== 'unavailable') ||
+    (selectable(item, selection) && gameSelected(game, selection) && !excludedPacks[selection].has(item.id))
   );
+}
+
+function selectGame(game, selection, checked) {
+  if (selection === 'custom') toggleValue(chosenGames, game.id, checked);
+  else toggleValue(excludedGames[selection], game.id, !checked);
+  for (const item of game.packages) {
+    excludedPacks[selection].delete(item.id);
+    if (!checked) repairPacks.delete(item.id);
+  }
+}
+
+function selectPack(game, item, selection, checked) {
+  const eligible = game.packages.filter(pack => selectable(pack, selection));
+  const excluded = excludedPacks[selection];
+  if (checked && !gameSelected(game, selection)) {
+    selectGame(game, selection, true);
+    for (const pack of eligible) excluded.add(pack.id);
+  }
+  toggleValue(excluded, item.id, !checked);
+  if (!checked && eligible.every(pack => excluded.has(pack.id))) {
+    if (selection === 'custom') chosenGames.delete(game.id);
+    else excludedGames[selection].add(game.id);
+  }
+}
+
+function insufficientSpace(reply) {
+  return reply?.download_bytes > 0 && reply.free_bytes < reply.download_bytes + reply.disk_bytes;
 }
 
 function updateDownloadChoices() {
@@ -144,7 +180,8 @@ function verificationRequired(reply) {
 
 function updateApply() {
   const reply = reviewed?.reply;
-  applyButton.disabled = busy || !reply?.token || verificationRequired(reply) ||
+  applyButton.disabled = busy || !reply?.token || verificationRequired(reply) || insufficientSpace(reply) ||
+    (reply.peer_blocked && reply.peer_transfer) ||
     (!reply.actions.length && !reply.refresh_pending);
 }
 
@@ -164,6 +201,8 @@ async function call(request) {
 function renderReview() {
   const reply = reviewed?.reply;
   byId('review-note').textContent = !reply ? 'Review your current selection before applying changes.'
+    : reply.peer_blocked && reply.peer_transfer ? MESSAGE.OWNER_PEER_BLOCKED
+    : insufficientSpace(reply) ? MESSAGE.DISK_SPACE
     : verificationRequired(reply) ? 'Compare the new signing fingerprint before applying changes.'
     : reply.refresh_pending ? 'The local library still needs to finish refreshing.'
     : reply.actions.length ? '' : 'No changes for this selection.';
@@ -173,7 +212,7 @@ function renderReview() {
   byId('changes').replaceChildren();
   if (reply) {
     byId('download-total').textContent = bytes(reply.download_bytes);
-    byId('disk-total').textContent = bytes(reply.disk_bytes);
+    byId('disk-total').textContent = bytes(reply.download_bytes + reply.disk_bytes);
     const rows = reply.actions.slice(0, 100).map(item => element('li',
       `${ACTION[item.action] ?? 'Change'} ${packageName(item)} · ${item.title}${item.bytes ? ` · ${bytes(item.bytes)}` : ''}`));
     if (reply.actions.length > rows.length) {
@@ -218,8 +257,43 @@ function packageRow(item, game, suggested) {
   if (item.status !== 'unavailable') details.push(`${bytes(item.bytes)} download`);
   if (game.matched && item.kind === 'trainer' && !item.matched) details.push('For another Steam app');
   if (suggested.has(item.id)) details.push('Remove suggested');
-  row.append(element('div', name, 'package-name'));
+  const selection = mode();
+  if (!offlineSource && selectable(item, selection) && !repairPacks.has(item.id)) {
+    const option = checkLabel(name, packageSelected(item, game, selection), checked => {
+      selectPack(game, item, selection, checked);
+      selectionChanged();
+      renderGames();
+      byId('pack-' + item.id)?.focus({ preventScroll: true });
+    });
+    option.input.id = 'pack-' + item.id;
+    option.input.disabled = removeGames.has(game.id);
+    option.input.setAttribute('aria-label', `${kind} · ${name} for ${game.title}`);
+    row.append(option.wrapper);
+  } else row.append(element('div', name, 'package-name'));
   row.append(element('div', details.join(' · '), 'package-summary'));
+  if (!offlineSource && item.managed && item.status !== 'unavailable') {
+    const selected = repairPacks.has(item.id);
+    const label = selected ? 'Cancel reinstall' : `Reinstall only this ${kind.toLowerCase()}…`;
+    const repair = element('button', label, 'pack-repair');
+    repair.type = 'button';
+    repair.setAttribute('aria-label', `${label} ${name} for ${game.title}`);
+    repair.addEventListener('click', () => {
+      if (busy) return;
+      if (selected) {
+        repairPacks.delete(item.id);
+        selectionChanged();
+        renderGames();
+        return;
+      }
+      // Scope the review to this receipt, even if all Steam matches were selected.
+      for (const input of modeInputs) input.checked = input.value === 'custom';
+      resetChoices();
+      repairPacks.add(item.id);
+      renderGames();
+      void requestPreview(null);
+    });
+    row.append(repair);
+  }
   return row;
 }
 
@@ -231,18 +305,17 @@ function gameMaintenance(game, selection, download) {
       download.checked = !download.disabled && gameSelected(game, selection);
     }
     selectionChanged();
+    renderGames();
   };
+  const managed = game.packages.filter(item => item.managed && item.status !== 'unavailable');
   const remove = checkLabel('Remove installed packs', removeGames.has(game.id), checked => {
     toggleValue(removeGames, game.id, checked);
-    if (checked && repair) {
-      repairGames.delete(game.id);
-      repair.input.checked = false;
-    }
+    if (checked) for (const item of managed) repairPacks.delete(item.id);
     updateSelection();
   });
-  const canRepair = !offlineSource && game.packages.some(item => item.managed && item.status !== 'unavailable');
-  const repair = canRepair ? checkLabel('Reinstall installed packs', repairGames.has(game.id), checked => {
-      toggleValue(repairGames, game.id, checked);
+  const count = managed.filter(item => repairPacks.has(item.id)).length;
+  const repair = !offlineSource && managed.length ? checkLabel('Reinstall installed packs', count === managed.length, checked => {
+      for (const item of managed) toggleValue(repairPacks, item.id, checked);
       if (checked) {
         removeGames.delete(game.id);
         remove.input.checked = false;
@@ -251,6 +324,7 @@ function gameMaintenance(game, selection, download) {
     }) : null;
   remove.input.setAttribute('aria-label', `Remove installed packs for ${game.title}`);
   if (repair) {
+    repair.input.indeterminate = count > 0 && count < managed.length;
     repair.input.setAttribute('aria-label', `Reinstall installed packs for ${game.title}`);
     choices.append(repair.wrapper);
   }
@@ -278,11 +352,15 @@ function renderGames() {
         game.packages.some(item => item.status !== 'unavailable')) {
       const removing = removeGames.has(game.id);
       const option = checkLabel(game.title, !removing && gameSelected(game, selection), checked => {
-        if (selection === 'custom') toggleValue(chosenGames, game.id, checked);
-        else toggleValue(excludedGames[selection], game.id, !checked);
+        selectGame(game, selection, checked);
         selectionChanged();
+        renderGames();
+        byId('game-' + game.id)?.focus({ preventScroll: true });
       });
       download = option.input;
+      download.id = 'game-' + game.id;
+      download.indeterminate = download.checked && game.packages.some(item =>
+        selectable(item, selection) && excludedPacks[selection].has(item.id));
       download.disabled = removing;
       title.append(option.wrapper);
     } else title.textContent = game.title;
@@ -333,14 +411,20 @@ function showCatalog(reply) {
     game.packages.push(item);
   }
   games = [...grouped.values()];
+  byId('install-target').textContent = reply.destination;
+  byId('install-space').textContent = `${bytes(reply.free_bytes)} available`;
   byId('publisher').textContent = reply.publisher;
-  const checkRequired = verificationRequired(reply);
+  byId('peer-preview').hidden = !reply.torrent;
+  byId('peer-preview').textContent = reply.peer_blocked ? MESSAGE.OWNER_PEER_BLOCKED
+    : 'BitTorrent · Other peers can see your IP address during a download. You’ll be asked before connecting.';
+  const checkRequired = verificationRequired(reply) && !(reply.peer_blocked && reply.peer_transfer);
   signingDetails.hidden = Boolean(offlineSource);
   if (checkRequired) signingDetails.open = true;
   byId('signing-summary').textContent = checkRequired
-    ? 'Compare the new signing fingerprint' : 'Publisher details';
+    ? 'Compare the signing fingerprint' : 'Publisher details';
   byId('trust-message').textContent = checkRequired
-    ? 'This source’s signing key changed. Get the new fingerprint directly from the publisher before continuing.'
+    ? (reply.key_changed ? 'This source’s signing key changed. Get the new fingerprint directly from the publisher before continuing.'
+      : 'Get the fingerprint directly from the publisher through a separate, trusted channel. Compare it before joining this torrent.')
     : comparedFingerprint === reply.fingerprint ? 'The fingerprint you compared matches this catalog.'
     : 'You can compare this catalog’s signing fingerprint with one you got directly from the publisher.';
   byId('published-fingerprint').textContent = reply.fingerprint;
@@ -352,17 +436,19 @@ function showCatalog(reply) {
 }
 
 function resetChoices() {
-  repairGames.clear();
+  repairPacks.clear();
   removeGames.clear();
   chosenGames.clear();
   excludedGames.installed.clear();
   excludedGames.all.clear();
-  customInitialized = mode() === 'custom';
+  for (const excluded of Object.values(excludedPacks)) excluded.clear();
 }
 
 function resetSource() {
   currentUrl = '';
   offlineSource = null;
+  torrentFile = '';
+  byId('torrent-name').textContent = 'Preview a signed Tweakloom file offline.';
   reviewed = null;
   catalog = null;
   catalogView.hidden = true;
@@ -373,8 +459,7 @@ function resetSource() {
   expandedGames.clear();
   filter.value = '';
   page = 0;
-  previousMode = 'installed';
-  for (const input of modeInputs) input.checked = input.value === 'installed';
+  for (const input of modeInputs) input.checked = input.value === 'custom';
   resetChoices();
   clearError();
   status.textContent = '';
@@ -395,17 +480,19 @@ function previewRequest(verify, refreshCatalog, fingerprint) {
   const selection = mode();
   const excluded = refreshCatalog ? [] : [...new Set([...(excludedGames[selection] ?? []), ...removeGames])];
   return {
-    operation: 'preview', url: url.value.trim(), fingerprint: refreshCatalog ? '' : fingerprint,
+    operation: 'preview', ...(torrentFile ? { torrent_file: torrentFile } : { url: url.value.trim() }),
+    fingerprint: refreshCatalog ? '' : fingerprint,
     mode: selection, selected: !refreshCatalog && selection === 'custom' ? [...chosenGames] : [],
     kinds: ['trainer', 'map'],
     excluded_games: excluded,
-    repairs: refreshCatalog ? [] : managedPackageIds(repairGames, false), removals, verify,
+    excluded_packages: refreshCatalog ? [] : [...excludedPacks[selection]],
+    repairs: refreshCatalog ? [] : [...repairPacks], removals, verify,
   };
 }
 
 async function requestPreview(trigger, { verify = false, openCatalog = false, refreshCatalog = false,
   compareFingerprint } = {}) {
-  if (busy || (!offlineSource && !byId('source-form').reportValidity())) return;
+  if (busy || (!offlineSource && !torrentFile && !byId('source-form').reportValidity())) return;
   clearError();
   selectionChanged();
   const request = previewRequest(verify, refreshCatalog, compareFingerprint ?? comparedFingerprint);
@@ -425,7 +512,7 @@ async function requestPreview(trigger, { verify = false, openCatalog = false, re
     resetChoices();
   }
   comparedFingerprint = request.offline ? '' : request.fingerprint;
-  currentUrl = request.url;
+  currentUrl = request.url ?? '';
   reviewed = { request, reply };
   showCatalog(reply);
   status.textContent = offlineSource ? 'Installed packs ready to review.'
@@ -444,7 +531,8 @@ async function showSources() {
   for (const source of sources) counts.set(source.url, (counts.get(source.url) ?? 0) + 1);
   const options = sources.map((source, index) => {
     const address = new URL(source.url);
-    let label = `${source.publisher} · ${address.host}${address.pathname}`;
+    let label = address.protocol === 'torrent:' ? source.publisher + ' · Local torrent file'
+      : `${source.publisher} · ${address.host}${address.pathname}`;
     if (counts.get(source.url) > 1 && typeof source.active === 'boolean') {
       const title = source.active ? 'current signing key' : 'previous signing key';
       label += ` · ${title}`;
@@ -466,13 +554,47 @@ function countLabel(value) {
   return 0;
 }
 
+function watchTransfer(total) {
+  const panel = byId('peer-progress');
+  const stop = byId('stop-peer');
+  const bar = byId('peer-bar');
+  panel.hidden = false;
+  stop.disabled = false;
+  bar.max = total;
+  bar.value = 0;
+  status.textContent = 'Looking for peers…';
+  let active = true;
+  const update = async () => {
+    const progress = await call({ operation: 'progress' });
+    if (!active || !progress.ok) return;
+    if (progress.done) {
+      panel.hidden = true;
+      status.textContent = 'Transfer stopped. Verifying and installing the selected packs…';
+    } else {
+      bar.value = progress.bytes;
+      if (progress.bytes) status.textContent = bytes(progress.bytes) + ' of ' + bytes(total) + ' downloaded';
+      timer = setTimeout(update, 1000);
+    }
+  };
+  let timer = setTimeout(update, 1000);
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    panel.hidden = true;
+  };
+}
+
 async function apply() {
   if (busy || applyButton.disabled) return;
   const { request, reply } = reviewed;
+  if (reply.peer_transfer && !byId('peer-consent').checked) return;
   clearError();
   setBusy(true);
   status.textContent = 'Applying the reviewed changes…';
-  const outcome = await call({ ...request, operation: 'apply', token: reply.token });
+  const finishTransfer = reply.peer_transfer ? watchTransfer(reply.download_bytes) : null;
+  const outcome = await call({ ...request, operation: 'apply', token: reply.token,
+    ...(reply.peer_transfer ? { peer_consent: true } : {}) });
+  finishTransfer?.();
   setBusy(false);
   if (!outcome?.ok) {
     showError(outcome?.code);
@@ -488,7 +610,7 @@ async function apply() {
     return;
   }
   selectionChanged();
-  repairGames.clear();
+  repairPacks.clear();
   removeGames.clear();
   key.value = '';
   comparedFingerprint = '';
@@ -513,12 +635,17 @@ function confirmApply() {
   if (applyButton.disabled || (!plan?.actions.length && !plan?.refresh_pending)) return;
   const removalCount = plan.actions.filter(item => item.action === 'remove').length;
   byId('confirm-summary').textContent = plan.actions.length
-    ? `${changeCount(plan.actions.length)} · ${bytes(plan.download_bytes)} download · ${bytes(plan.disk_bytes)} disk space.`
+    ? `${changeCount(plan.actions.length)} · ${bytes(plan.download_bytes)} download`
     : 'Refresh the local library using the files already on this PC.';
+  byId('confirm-target').textContent = plan.destination;
+  byId('confirm-space').textContent = `${bytes(plan.download_bytes + plan.disk_bytes)} needed · ${bytes(plan.free_bytes)} available`;
   const sourceNote = byId('confirm-source');
   sourceNote.hidden = Boolean(offlineSource) || plan.trusted;
   sourceNote.textContent = sourceNote.hidden ? '' : 'Tweakloom will remember this source’s signing key for later updates.';
   byId('confirm-removal').hidden = removalCount === 0;
+  byId('peer-confirm').hidden = !plan.peer_transfer;
+  byId('peer-consent').checked = false;
+  byId('confirm-changes').disabled = Boolean(plan.peer_transfer);
   byId('confirm-removal').textContent = `Remove ${removalCount.toLocaleString()} selected managed packs. Personal trainers stay in place.`;
   confirmDialog.returnValue = '';
   confirmDialog.showModal();
@@ -535,6 +662,27 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
   };
   byId('downloads-close').addEventListener('click', close);
   byId('downloads-done').addEventListener('click', close);
+  byId('choose-torrent').addEventListener('click', () => byId('torrent-file').click());
+  byId('torrent-file').addEventListener('change', async event => {
+    const [file] = event.currentTarget.files;
+    event.currentTarget.value = '';
+    if (!file || busy) return;
+    resetSource();
+    url.value = '';
+    sourceList.value = '';
+    if (!file.size || file.size > 8 * 1024 * 1024) return showError('CATALOG_INVALID');
+    setBusy(true);
+    try {
+      torrentFile = new Uint8Array(await file.arrayBuffer()).toBase64();
+      byId('torrent-name').textContent = file.name;
+    } catch {
+      showError('CATALOG_INVALID');
+      return;
+    } finally {
+      setBusy(false);
+    }
+    await requestPreview(byId('choose-torrent'), { openCatalog: true, refreshCatalog: true });
+  });
   byId('source-form').addEventListener('submit', event => {
     event.preventDefault();
     if (offlineSource || url.value.trim() !== currentUrl) resetSource();
@@ -554,7 +702,11 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
     if (sourceList.value === '') return;
     const entry = sources[Number(sourceList.value)];
     resetSource();
-    if (entry) url.value = entry.url;
+    if (entry) {
+      const local = entry.url.startsWith('torrent:');
+      url.value = local ? '' : entry.url;
+      if (local) byId('torrent-name').textContent = 'Open the latest .torrent file to check for updates.';
+    }
   });
   byId('manage-saved').addEventListener('click', event => {
     const entry = sources[Number(sourceList.value)];
@@ -564,14 +716,13 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
     url.value = entry.url;
     void requestPreview(event.currentTarget, { openCatalog: true });
   });
+  byId('clear-selection').addEventListener('click', () => {
+    for (const input of modeInputs) input.checked = input.value === 'custom';
+    resetChoices();
+    selectionChanged();
+    renderGames();
+  });
   for (const input of modeInputs) input.addEventListener('change', () => {
-    if (mode() === 'custom' && !customInitialized) {
-      for (const game of games) {
-        if (gameSelected(game, previousMode)) chosenGames.add(game.id);
-      }
-      customInitialized = true;
-    }
-    previousMode = mode();
     page = 0;
     renderGames();
     selectionChanged();
@@ -585,6 +736,13 @@ if (typeof bridge?.request !== 'function' || typeof bridge.close !== 'function')
   byId('review-changes').addEventListener('click', event => { void requestPreview(event.currentTarget); });
   byId('sync-preview').addEventListener('click', event => { void requestPreview(event.currentTarget, { verify: true }); });
   applyButton.addEventListener('click', confirmApply);
+  byId('stop-peer').addEventListener('click', event => {
+    event.currentTarget.disabled = true;
+    void call({ operation: 'cancel' });
+  });
+  byId('peer-consent').addEventListener('change', event => {
+    byId('confirm-changes').disabled = Boolean(reviewed?.reply.peer_transfer) && !event.currentTarget.checked;
+  });
   byId('cancel-changes').addEventListener('click', () => confirmDialog.close());
   byId('confirm-changes').addEventListener('click', () => {
     confirmDialog.close();

@@ -31,6 +31,7 @@ def load_module(name, filename):
 
 pack_format = load_module("test_datapack_format", "format.py")
 with patch.dict(sys.modules, {"format": pack_format}):
+    sys.modules["package_writer"] = load_module("test_package_writer", "package_writer.py")
     publish = load_module("test_datapack_publish", "publish.py")
 
 

@@ -14,7 +14,8 @@ from format import (
     CHUNK, END_RECORD, INVENTORY_NAME, MAX_CATALOG_BYTES, MAX_FILES, MAX_INVENTORY_BYTES, MAX_NUMBER, OPTIONAL_ROW_KEYS,
     canonical_json, immutable_path, ordinary_path, package_inventory, sign_catalog, validate_row, verify_catalog,
 )
-from publish import PACKAGE_FIELDS, _file_entry, public_fingerprint, write_package
+from package_writer import CachedPinImage, PACKAGE_FIELDS, file_entries, write_package
+from publish import public_fingerprint
 
 
 CATALOG = "catalog.json"
@@ -29,9 +30,9 @@ def _error_code(exc):
     return response.get("Error", {}).get("Code") if isinstance(response, dict) else None
 
 
-def _remote_catalog(client, bucket):
+def _remote_catalog(client, bucket, *, name=CATALOG):
     try:
-        response = client.get_object(Bucket=bucket, Key=CATALOG)
+        response = client.get_object(Bucket=bucket, Key=name)
     except Exception as exc:
         if _error_code(exc) in {"NoSuchKey", "NotFound", "404"}:
             return None, None
@@ -60,7 +61,9 @@ def _describe_inputs(packages):
         validate_row(row)
         files = item["files"]
         if (identifier in entries or not isinstance(files, dict) or not 1 <= len(files) < MAX_FILES
-                or not all(isinstance(name, str) and isinstance(source, Path) for name, source in files.items())):
+                or not all(isinstance(name, str) and (isinstance(source, Path) or (
+                    isinstance(source, CachedPinImage) and name == f"map/assets/{source.path.name}"))
+                    for name, source in files.items())):
             raise ValueError("Invalid or repeated R2 package inventory.")
         entries[identifier] = metadata, files
     return entries
@@ -128,19 +131,29 @@ def _stage_packages(stage, entries, previous, receipt, revision):
     rows, new, next_receipt = [], [], {}
     for identifier, (metadata, files) in sorted(entries.items()):
         old = previous.get(identifier)
-        if old and any(old[name] != metadata[name] for name in ("game_id", "kind")):
+        if not old:
+            # New packs have no cached content to compare. Use the hashes
+            # already computed and checked by the ZIP writer.
+            row = write_package(stage, {**metadata, "version": revision}, files)
+            with ZipFile(stage / row["path"]) as archive:
+                manifest = json.loads(archive.read(INVENTORY_NAME))
+            next_receipt[row["sha256"]] = _content_digest(metadata, manifest["files"])
+            rows.append(row)
+            new.append(row)
+            continue
+        if any(old[name] != metadata[name] for name in ("game_id", "kind")):
             raise ValueError("An existing R2 package ID cannot change its game or content type.")
-        version = old["version"] if old else revision
+        version = old["version"]
         identity = {"schema": 1, "id": identifier, "game_id": metadata["game_id"],
                     "kind": metadata["kind"], "version": version}
         names = sorted(files)
         manifest = {**identity, "files": [{"path": name, "bytes": 1, "sha256": "0" * 64} for name in names]}
         package_inventory(manifest, {**metadata, "version": version})
-        manifest["files"] = [_file_entry(name, files[name]) for name in names]
+        manifest["files"] = file_entries(files)
         digest = _content_digest(metadata, manifest["files"])
 
         row = None
-        if old and all(old.get(name) == metadata.get(name) for name in (INPUT_FIELDS - {"files"}) | OPTIONAL_ROW_KEYS):
+        if all(old.get(name) == metadata.get(name) for name in (INPUT_FIELDS - {"files"}) | OPTIONAL_ROW_KEYS):
             recorded = receipt.get(old["sha256"])
             if recorded == digest:
                 row = old
@@ -186,34 +199,34 @@ def _upload_archive(client, bucket, stage, row):
             raise ValueError("Could not create or verify an immutable R2 archive.") from exc
 
 
-def _promote_catalog(client, bucket, raw, etag):
+def _promote_catalog(client, bucket, raw, etag, *, name=CATALOG, content_type="application/json"):
     condition = {"IfNoneMatch": "*"} if etag is None else {"IfMatch": etag}
     try:
-        client.put_object(Bucket=bucket, Key=CATALOG, Body=raw, ContentLength=len(raw),
-                          ContentType="application/json", CacheControl=CATALOG_CACHE, **condition)
+        client.put_object(Bucket=bucket, Key=name, Body=raw, ContentLength=len(raw),
+                          ContentType=content_type, CacheControl=CATALOG_CACHE, **condition)
     except Exception as exc:
         # A lost success and a genuine compare failure can look alike to the caller.
         try:
-            current, _ = _remote_catalog(client, bucket)
+            current, _ = _remote_catalog(client, bucket, name=name)
             if current == raw:
                 return
         except ValueError:
             pass
         raise ValueError("The R2 catalog changed or could not be committed. Rerun publication.") from exc
 
-    current, _ = _remote_catalog(client, bucket)
+    current, _ = _remote_catalog(client, bucket, name=name)
     if current != raw:
         raise ValueError("The committed R2 catalog could not be verified. Rerun publication.")
 
 
-def _projected_storage(client, bucket, archives, catalog_bytes):
+def _projected_storage(client, bucket, archives, catalog_bytes, *, name=CATALOG):
     new_paths = {row["path"]: row["bytes"] for row in archives}
     total = catalog_bytes
     try:
         paginator = client.get_paginator("list_objects_v2")
         for page in paginator.paginate(Bucket=bucket):
             for item in page.get("Contents", ()):
-                if item["Key"] != CATALOG:
+                if item["Key"] != name:
                     total += item["Size"]
                 new_paths.pop(item["Key"], None)
     except Exception as exc:
@@ -275,10 +288,11 @@ def publish_inventory(client, bucket, publisher, packages, key, *, stage_parent,
         published_revision = revision if update else current_revision
         if update:
             candidate = sign_catalog({"schema": 1, "publisher": publisher, "revision": revision, "packages": rows}, key)
-            if storage_limit is not None:
-                projected = _projected_storage(client, bucket, new, len(candidate))
-                if not dry_run and projected > storage_limit:
-                    raise ValueError(f"R2 bucket would reach {projected:,} bytes, above the configured limit of {storage_limit:,}.")
+        if dry_run or (update and storage_limit is not None):
+            projected = _projected_storage(client, bucket, new, len(candidate if update else raw))
+        if update:
+            if not dry_run and storage_limit is not None and projected > storage_limit:
+                raise ValueError(f"R2 bucket would reach {projected:,} bytes, above the configured limit of {storage_limit:,}.")
             if not dry_run:
                 for row in new:
                     _upload_archive(client, bucket, stage, row)

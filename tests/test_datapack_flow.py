@@ -19,9 +19,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture
-def flow(tmp_path):
+def flow(tmp_path, monkeypatch):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     companion = load_module("test_datapack_main", "main.py")
     (tmp_path / "north.json").write_text('{"name":"Fictional North"}', encoding="utf-8")
     (tmp_path / "south.json").write_text('{"name":"Fictional South"}', encoding="utf-8")
@@ -66,6 +67,78 @@ def flow(tmp_path):
                                  run_refresh=overrides.get("run_refresh", run_refresh))
 
     return companion, command, project, calls
+
+
+def test_torrent_preview_consent_and_atomic_install(flow, tmp_path, monkeypatch):
+    import base64
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    engine, command, project, calls = flow
+    from torrent_feed import check_archive, make_torrent
+    feed = tmp_path / "published"
+    raw = (feed / "catalog.json").read_bytes()
+    rows = pack_format.verify_catalog(raw)["packages"]
+    pieces = b"".join(check_archive(feed / row["path"], row, last=row == rows[-1]) for row in rows)
+    torrent = make_torrent(raw, Ed25519PrivateKey.from_private_bytes(bytes(range(32))), pieces)
+    options = {"read_catalog": lambda url: torrent}
+    local = {"url": "", "torrent_file": base64.b64encode(torrent).decode()}
+    via_file = command("preview", local)
+    assert via_file["peer_transfer"] and not via_file["peer_blocked"] and not calls
+    assert Path(via_file["destination"]) == project / "data/library/_datapacks"
+    assert via_file["free_bytes"] > 0
+    with pytest.raises(engine.SyncError, match="BAD_REQUEST"):
+        engine.read_request(BytesIO(b'{"operation":"preview","destination":"elsewhere"}'))
+    with pytest.raises(engine.SyncError, match="CATALOG_INVALID"):
+        command("preview", {**local, "torrent_file": "garbage"})
+    marker = project / ".workbench/datapack-publisher/signing.key"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    with pytest.raises(engine.SyncError, match="OWNER_PEER_BLOCKED"):
+        command("apply", {**local, "token": via_file["token"], "peer_consent": True})
+    marker.unlink()
+    guard = tmp_path / "local/Tweakloom/.workbench/block-peer-downloads"
+    guard.parent.mkdir(parents=True)
+    guard.touch()
+    guarded = command("preview", local)
+    assert guarded["peer_transfer"] and guarded["peer_blocked"]
+    with pytest.raises(engine.SyncError, match="OWNER_PEER_BLOCKED"):
+        command("apply", {**local, "token": via_file["token"], "peer_consent": True})
+    guard.unlink()
+    assert not calls
+    request = {"url": "https://fixture.example/library.torrent"}
+
+    def fake_download(_project, work, catalog, selected):
+        assert _project == project and selected == ["sample-map"]
+        calls.append(("peer",))
+        row = next(r for r in rows if r["id"] in selected)
+        target = work / "tweakloom" / row["path"]
+        target.parent.mkdir(parents=True)
+        shutil.copyfile(feed / row["path"], target)
+        if len(calls) == 1:
+            target.write_bytes(b"broken")
+
+    monkeypatch.setattr(engine, "download_selected", fake_download)
+    first = command("preview", {**request, "fingerprint": ""}, **options)
+    assert first["verification_required"] and first["peer_transfer"]
+    with pytest.raises(engine.SyncError, match="TRUST_REQUIRED"):
+        command("apply", {**request, "fingerprint": "", "token": first["token"], "peer_consent": True}, **options)
+    preview = command("preview", request, **options)
+    assert preview["torrent"] and preview["trusted"] and not calls
+    reviewed = {**request, "token": preview["token"]}
+    for value in (False, "true", 1):
+        with pytest.raises(engine.SyncError, match="PEER_CONSENT"):
+            command("apply", {**reviewed, "peer_consent": value}, **options)
+    assert not calls
+    approved = {**reviewed, "peer_consent": True}
+    with pytest.raises(engine.SyncError, match="PACKAGE_INVALID"):
+        command("apply", approved, **options)
+    assert command("sources")["sources"] == []
+    assert command("apply", approved, **options)["applied"] == 1
+    assert calls == [("peer",), ("peer",), ("refresh",)]
+    again = command("preview", {**request, "fingerprint": ""}, **options)
+    assert again["trusted"] and not again["peer_transfer"]
+    with pytest.raises(engine.SyncError, match="CATALOG_INVALID"):
+        command("preview", request, read_catalog=lambda url: raw)
 
 
 def test_default_preview_and_apply_download_only_the_matching_game(flow):
@@ -205,6 +278,58 @@ def test_space_check_refuses_before_downloading_any_archive(flow, monkeypatch):
     assert not (engine.managed_root(project) / "installed.json").exists()
 
 
+def test_reinstall_one_damaged_trainer_keeps_map_and_personal_files(flow, tmp_path):
+    import hashlib
+    import zipfile
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from trainerctl import mod_store
+    from test_mod_store import TABLE
+
+    engine, command, project, calls = flow
+    manifest = {"schema": mod_store.PACKAGE_SCHEMA, "version": mod_store.PACKAGE_VERSION,
+                "format": "cheat-engine-table", "name": "Fixture", "entry": "Fixture.CT",
+                "origin": "third-party", "derivedFrom": None, "exported": {"utc": "2026-01-01T00:00:00Z"},
+                "files": [{"path": "Fixture.CT", "bytes": len(TABLE), "sha256": hashlib.sha256(TABLE).hexdigest()}]}
+    with zipfile.ZipFile(tmp_path / "kit.mod", "x") as archive:
+        archive.writestr(mod_store.PACKAGE_MANIFEST, json.dumps(manifest))
+        archive.writestr("files/Fixture.CT", TABLE)
+    feed = tmp_path / "repair-feed"
+    publish.write_feed(feed, catalog_payload([
+        {**metadata("trainer"), "files": {mod_store.MANAGED_PACKAGE: "kit.mod"}},
+        {**metadata(), "files": {"map/metadata.json": "north.json"}},
+    ]), Ed25519PrivateKey.from_private_bytes(bytes(range(32))), source_root=tmp_path)
+    fetched = []
+
+    def fetch(url, row, destination):
+        fetched.append(row["id"])
+        shutil.copyfile(feed / row["path"], destination)
+
+    source = {"read_catalog": lambda url: (feed / "catalog.json").read_bytes(), "read_package": fetch}
+    both = {"kinds": ["trainer", "map"]}
+    command("apply", {**both, "token": command("preview", both, **source)["token"]}, **source)
+    root = engine.managed_root(project)
+
+    def active():
+        return next(iter(engine.state_at(root)["sources"].values()))["packages"]
+
+    original = active()
+    damaged = next((root / "objects" / original["sample-trainer"]["object"]).rglob("Fixture.CT"))
+    damaged.write_bytes(b"local edit")
+    personal = project / "Trainers/sample/other.CT"
+    personal.parent.mkdir(parents=True)
+    personal.write_bytes(b"personal")
+    fetched.clear()
+    only = {**both, "mode": "custom", "selected": [], "repairs": ["sample-trainer"]}
+    preview = command("preview", only, **source)
+    assert [(a["action"], a["id"]) for a in preview["actions"]] == [("reinstall", "sample-trainer")]
+    command("apply", {**only, "token": preview["token"]}, **source)
+    current = active()
+    assert fetched == ["sample-trainer"] and original["sample-map"] == current["sample-map"]
+    restored = root / "objects" / current["sample-trainer"]["object"]
+    assert next(restored.rglob("Fixture.CT")).read_bytes() == TABLE
+    assert damaged.read_bytes() == b"local edit" and personal.read_bytes() == b"personal"
+
+
 def test_sync_removal_is_explicit_and_reinstall_preserves_changed_bytes(flow):
     engine, command, project, calls = flow
     command("apply", {"token": command("preview")["token"]})
@@ -325,6 +450,7 @@ def test_signed_install_and_removal_refresh_the_offline_my_games_page(flow, monk
     run_subprocess = engine.subprocess.run
 
     def checked_refresh(argv, **kwargs):
+        assert kwargs.get("stdin") == engine.subprocess.DEVNULL
         # The portable app uses an interpreter directly. A Windows venv's
         # launcher inserts a process between this test and the lease reader.
         python = getattr(sys, "_base_executable", argv[0]) if sys.platform == "win32" else argv[0]

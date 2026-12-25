@@ -28,8 +28,9 @@ class Bucket:
 
     def put_object(self, *, Bucket, Key, Body, ContentLength, **options):
         current = self.objects.get(Key)
-        catalog = Key == "catalog.json"
-        assert options["ContentType"] == ("application/json" if catalog else "application/zip")
+        catalog = Key in ("catalog.json", "library.torrent")
+        expected = {"catalog.json": "application/json", "library.torrent": "application/x-bittorrent"}
+        assert options["ContentType"] == expected.get(Key, "application/zip")
         assert ("no-cache" if catalog else "immutable") in options["CacheControl"]
         self.puts.append((Key, options))
         if (options.get("IfNoneMatch") == "*" and current is not None
@@ -58,6 +59,23 @@ class Bucket:
 
     def catalog(self):
         return verify_catalog(self.objects["catalog.json"][0])
+
+
+def test_torrent_metadata_promotion_never_uploads_archives_or_overwrites_catalog(tmp_path):
+    from test_torrent_feed import fixture
+    from seed_export import publish_metadata
+
+    client = Bucket()
+    client.objects["catalog.json"] = (b"retained", '"old"')
+    torrent = fixture(tmp_path)
+    with pytest.raises(ValueError, match="storage"):
+        publish_metadata(client, "fixture", torrent, len(torrent))
+    publish_metadata(client, "fixture", torrent, len(torrent) + 8)
+    publish_metadata(client, "fixture", torrent, len(torrent) + 8)
+    assert [put[0] for put in client.puts] == ["library.torrent"]
+    assert client.objects["catalog.json"] == (b"retained", '"old"')
+    with pytest.raises(ValueError, match="foreign"):
+        publish_metadata(client, "fixture", fixture(tmp_path / "second"), None)
 
 
 @pytest.fixture
@@ -135,6 +153,18 @@ def test_optional_pack_label_is_signed_and_changes_without_renaming_the_game(fee
     assert publish(quarry)["revision"] > first["revision"]
     unnamed, = client.catalog()["packages"]
     assert unnamed["title"] == "Quarry" and "name" not in unnamed
+
+
+def test_uncapped_dry_run_reports_storage_before_and_after_publish(feed):
+    client, package, publish, _ = feed
+    packs = [package("quarry"), package("grove")]
+    estimate = publish(*packs, dry_run=True)["projected_bucket_bytes"]
+    assert not client.puts
+    assert publish(*packs)["published"]
+    assert estimate == sum(len(value) for value, _ in client.objects.values())
+    client.puts.clear()
+    assert publish(*packs, dry_run=True)["projected_bucket_bytes"] == estimate
+    assert not client.puts
 
 
 def test_storage_limit_accounts_for_retained_archives_and_stops_before_upload(feed):

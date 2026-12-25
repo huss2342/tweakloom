@@ -1,5 +1,20 @@
 # Tweakloom project notes
 
+## 2026-12-25 — Windows repair and VPN seeding
+
+- Manage downloads starts with an empty selection. Expand a game to choose a single pack. Review and confirmation show the managed folder and space needed for download and staging. Steam matches and the full catalog remain available as shortcuts.
+- Windows picker verification used the isolated VPN test copy. Two of 39 packs installed and indexed. Canceling a third transfer left both receipts unchanged. Reinstalling one map kept the other object, and offline removal cleared both entries.
+- Library refresh uses its own standard input. Inheriting the open peer cancellation pipe stalled Python startup on Windows. A separate VPN-only test copy completed a single-map install, reinstall and offline removal through the desktop download handler. The standard publisher guard stays in place.
+- Rerunning Windows Setup on a recognized install replaces only packaged files. Failed swaps roll back. Manage downloads supports a separate single-pack reinstall preview, including damaged trainers. A moved setup opened Manage downloads, and a fixture repair preserved the other packs and the personal trainer.
+- The isolated Gluetun stack reuses Proton credentials through Compose secrets. A second VPN peer discovered revision 2 through the public DHT and verified a 22,605-byte map against the signed catalog. Only the forwarded VPN endpoint sent payload. Tunnel loss stopped the fictional test seed. The Windows owner guard blocks desktop peer transfers across installed and portable copies. Unchanged exports keep the active swarm connected.
+- Approved exports refresh a small share ZIP containing the original signed torrent, a trackerless magnet and instructions for optional seeding. A magnet-only peer verified the same map in 278 seconds. Two more endpoints completed handshakes, so a single-peer test assumption failed. Only the expected VPN endpoint supplied map data. Use the signed file for faster preview and installation.
+
+## 2026-12-24 — Signed torrents and library scanner
+
+- The separate Sync launcher builds a signed catalog and torrent after full traversal and rebuild. A completed run with source gaps keeps exit code 2. The owner scanner adds a window, bounded directory prefetch, pause, resume and stop. The original command-line options remain available.
+- The verified revision 2 snapshot contains 4,205 ZIPs for 3,228 games. Its 990 maps and 3,215 trainers total 87,805,781,447 bytes. The signed torrent occupies 4,694,350 bytes. The separate HTTPS catalog adds 2,212,368 bytes.
+- Windows Manage downloads previews a local torrent offline or fetches a signed descriptor over HTTPS. Peer transfers require consent and an independently verified key on first use. A fictional loopback transfer was tested. [VPN seeding and optional descriptor hosting](docs/project/DATAPACK_HOSTING.md#share-a-signed-torrent)
+
 ## 2026-12-23 — Optional setup and game selection
 
 - Windows opens local setup after installation. **Start empty** opens My Games. **Add game** saves a title in the protected `Trainers/` folder so players can import their own trainers. **View › Manage downloads** opens datapacks any time.

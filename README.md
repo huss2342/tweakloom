@@ -58,7 +58,7 @@
 
 ## Quick start on Windows
 
-1. **Download the app.** Run `Tweakloom-Setup-windows-x64.exe` to install Tweakloom. A portable ZIP is also available. [GitHub Releases](https://github.com/huss2342/tweakloom/releases)
+1. **Download the app.** Run `Tweakloom-Setup-windows-x64.exe` to install Tweakloom. To repair an existing copy, close the app and run Setup again in the same folder. **Repair** replaces program files and keeps your trainers, library and settings. A portable ZIP is also available. [GitHub Releases](https://github.com/huss2342/tweakloom/releases)
 2. **Choose how to start.** Select **Start empty** to use your own games and trainers or **Add a datapack** to browse a hosted catalog. If you already have a library, choose **Open library folder**, copy your files into `data/library/` beside `Tweakloom.exe`, then choose **Build local library**.
 3. **Open a game.** **My Games** shows games you add and installed Steam games with trainers or maps. Choose **Add game** to create a local entry, then open its **Trainers** tab to import your own files. **Trainers** lists games in the full library, and **Maps** on a game page shows its available maps.
 
@@ -66,9 +66,15 @@ A fresh checkout starts with an empty library. Tweakloom reads your files locall
 
 ### Optional datapacks
 
-Open **View › Manage downloads** any time, paste the publisher’s HTTPS catalog URL, and select **Browse datapack**. Tweakloom checks the catalog signature and preselects matches from your installed Steam library. Expand a game to see its trainers and maps, then review the selected games and download size. The official catalog currently covers Phasmophobia. [Official datapack URL](https://tweakloom-datapacks.pages.dev/catalog.json)
+Windows also accepts signed Tweakloom torrents. Choose **Open .torrent file** or paste its HTTPS link. Check the fingerprint with the publisher before your first download. Opening a local file previews it offline. Peers can see your IP address and receive pieces while you download. Peer transfers require confirmation each time and stop before installation.
+
+**Seeding after download is optional.** To keep sharing, open the signed torrent or the supplied magnet in your own BitTorrent client. This can download another copy. Use the original signed `library.torrent` to install packs in Tweakloom. Magnets do not carry the signed catalog.
+
+Open **View › Manage downloads** any time. For an HTTPS catalog, paste the publisher’s URL and select **Browse datapack**. The signed catalog opens on **Choose games** with nothing selected. Check a game for all its packs, or expand the pack list and check individual trainers or maps. **Installed Steam games** and **All games in this datapack** are optional shortcuts. **Review changes** shows the download size, destination and free space needed. Confirm the folder before installing.
 
 Use **Sync** to preview updates, reinstall content, or remove downloads. If the publisher’s site is unavailable, select its saved source and choose **Manage installed packs offline**. Your local library files and manually added trainers stay in place. Each downloaded trainer still needs your approval before it can run. [Datapack format and hosting guide](docs/project/DATAPACK_HOSTING.md)
+
+For one broken download, open its signed torrent or catalog, expand the game’s pack list and select **Reinstall only this trainer** or **Reinstall only this map**. Review the single replacement before applying it. Tweakloom keeps the existing copy active until it verifies the replacement.
 
 ## Quick start on Linux
 
@@ -155,7 +161,7 @@ This repository ships the app source, documentation, and fictional test fixtures
 ## Privacy and offline use
 
 - Tweakloom, its library pages, the library refresh and its native helpers make **no network requests**. A test suite (`tests/test_offline.py`) enforces this.
-- Library downloads happen outside the app. The separate Sync tool, when available, follows [`library-contract.json`](library-contract.json) to keep added trainers and settings outside its write scope.
+- **Manage downloads** launches a separate companion for HTTPS requests and approved BitTorrent transfers. The owner Sync tool follows [`library-contract.json`](library-contract.json) to keep added trainers and settings outside its write scope.
 - Your settings, alt names, layouts and added trainers stay in this folder (`.workbench/` and `Trainers/`).
 
 ## Build from source
@@ -170,6 +176,7 @@ You need, on Windows x64:
 Then, from the repository root (close Tweakloom first):
 
 ```powershell
+.\.venv\Scripts\python.exe apps/datapack-sync/prepare_peer.py  # once for BitTorrent support
 .\build.cmd                 # refresh the library pages, then build the app
 .\build.cmd --no-refresh    # rebuild the app only
 .\build.cmd --full-refresh  # also rebuild the catalog and map pages from scratch

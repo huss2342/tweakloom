@@ -85,6 +85,8 @@ jobs:
           python -m pip install --only-binary=:all: --require-hashes -r tools/maintenance-requirements.txt
       - name: Install Workbench Python test dependencies
         run: python -m pip install -e ".[dev]"
+      - name: Verify and cache the pinned Windows peer runtime
+        run: python apps/datapack-sync/prepare_peer.py
       - name: Install locked desktop dependencies
         id: dependencies
         working-directory: apps/workbench

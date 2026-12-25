@@ -38,7 +38,8 @@ def run(outer=False):
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     companion = staged / 'apps/datapack-sync'
     companion.mkdir(parents=True)
-    for name in ('format.py', 'main.py', 'planner.py', 'store.py', 'transport.py'):
+    for name in ('format.py', 'main.py', 'planner.py', 'store.py', 'transport.py',
+                 'torrent_feed.py', 'peer_runtime.py', 'peer_worker.py'):
         shutil.copy2(ROOT / 'apps/datapack-sync' / name, companion / name)
     (staged / 'tools').mkdir()
     # Every tool the desktop runs, so the moved-app QA covers them all.

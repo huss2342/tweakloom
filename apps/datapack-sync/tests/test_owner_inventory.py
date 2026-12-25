@@ -168,6 +168,103 @@ def test_orders_stable_game_packs_and_exports_no_local_consent(library):
         assert all(source.read_bytes() == after['files'][name].read_bytes() for name, source in before['files'].items())
 
 
+def test_linked_thumbnail_is_optional_but_linked_tiles_are_rejected(library):
+    root, data, stage, _, _ = library
+    directory = game_map(data)
+    preview = root / 'preview.webp'
+    preview.write_bytes(b'private preview')
+    (directory / 'thumbnail.webp').hardlink_to(preview)
+    packages, counts = collect_inventory(root, stage)
+    assert counts['maps']['included'] == 1
+    assert 'map/thumbnail.webp' not in packages[0]['files']
+    (root / 'linked.png').hardlink_to(directory / 'tiles/1/0/0.png')
+    second = root / 'second'
+    second.mkdir()
+    packages, counts = collect_inventory(root, second)
+    assert not packages and counts['maps']['unsafe_file'] == 1
+
+
+@pytest.mark.parametrize('limit', ['count', 'bytes'])
+def test_large_maps_keep_all_tiles_and_the_renderers_preferred_pin_images(library, monkeypatch, limit):
+    root, data, stage, _, _ = library
+    directory = game_map(data)
+    images = []
+    for pin, size in [('a', 50), ('a', 1920), ('a', 750), ('b', 50), ('b', 1920)]:
+        relative = f'assets/{pin}-{size}.webp'
+        save(directory / relative, b'fixture image')
+        images.append({'available': True, 'url': f'/game_map_pin/{pin}/{size}.webp', 'path': relative})
+    save(directory / 'images.json', {'images': images})
+    save(directory / 'pins.geojson', {'features': [
+        {'properties': {'imageId': 'a'}}, {'properties': {'imagePath': '/game_map_pin/b/{size}.webp'}},
+    ]})
+    if limit == 'count':
+        monkeypatch.setattr(owner_inventory, 'MAX_FILES', 12)
+    else:
+        (directory / 'assets/a-1920.webp').write_bytes(b'x' * 4096)
+        monkeypatch.setattr(owner_inventory, 'MAX_PACKAGE_BYTES', 4096)
+    packages, counts = collect_inventory(root, stage)
+    assert counts['maps']['included'] == 1
+    files = packages[0]['files']
+    assert 'map/tiles/1/0/0.png' in files
+    assert {key for key in files if key.startswith('map/assets/')} == {
+        'map/assets/a-750.webp', 'map/assets/b-1920.webp',
+    }
+    assert json.loads(files['map/images.json'].read_bytes())['images'] == [images[2], images[4]]
+    (root / 'link.webp').hardlink_to(files['map/assets/a-750.webp'])
+    second = root / 'second'
+    second.mkdir()
+    packages, counts = collect_inventory(root, second)
+    assert not packages and counts['maps']['unsafe_file'] == 1
+
+
+def test_only_matching_sync_image_pair_can_share_a_pin_file(library, monkeypatch):
+    import package_writer
+    root, data, stage, _, _ = library
+    directory = game_map(data)
+    url = 'https://fixture.invalid/game_map_pin/a/750.webp'
+    digest = hashlib.sha256(url.encode()).hexdigest()
+    relative = f'assets/{digest}.webp'
+    asset = directory / relative
+    save(asset, b'webp pin')
+    save(directory / 'images.json', {'images': [{'url': url, 'path': relative, 'available': True}]})
+    cache = data / '_assets/images' / digest[:2] / asset.name
+    cache.parent.mkdir(parents=True)
+    cache.hardlink_to(asset)
+    packages, counts = collect_inventory(root, stage)
+    assert counts['maps']['included'] == 1
+    package, = packages
+    metadata = {k: v for k, v in package.items() if k != 'files'}
+    row = write_package(stage, {**metadata, 'version': 1}, package['files'])
+    with ZipFile(stage / row['path']) as archive:
+        assert archive.read('map/' + relative) == b'webp pin'
+        assert b'fixture.invalid' not in archive.read('map/images.json')
+    monkeypatch.setattr(package_writer, 'RASTER_CACHE_BYTES', 0)
+    second_stage = root / 'stream'
+    second_stage.mkdir()
+    assert write_package(second_stage, {**metadata, 'version': 1},
+                         dict(reversed(package['files'].items()))) == row
+    part = asset.with_name(asset.name + '.master-123-00000000-0000-4000-8000-000000000001.part')
+    part.hardlink_to(asset)
+    with_part = root / 'with-part'
+    with_part.mkdir()
+    assert write_package(with_part, {**metadata, 'version': 1}, package['files']) == row
+    assert part.is_file()
+    part.unlink()
+    # An unknown third name, or a second link outside the cache with an unrelated
+    # file at the expected cache path, must fail even after inventory.
+    (root / 'other.webp').hardlink_to(asset)
+    with pytest.raises(ValueError, match='Unsafe raster'):
+        write_package(stage, {**metadata, 'version': 2}, package['files'])
+    cache.unlink()
+    cache.write_bytes(b'webp pin')
+    with pytest.raises(ValueError, match='cache entry'):
+        write_package(stage, {**metadata, 'version': 2}, package['files'])
+    second = root / 'second'
+    second.mkdir()
+    packages, counts = collect_inventory(root, second)
+    assert not packages and counts['maps']['unsafe_file'] == 1
+
+
 def test_skip_blocked_and_changed_sources_without_touching_them(library):
     root, data, stage, catalog, catalog_path = library
     catalog['games']['11'] = raw_game('11', app_id='44')

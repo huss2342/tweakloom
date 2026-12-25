@@ -13,13 +13,14 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from prepare_maintenance import PACKAGES, ROOT, plain, sha256
+from prepare_maintenance import PACKAGES, PEER_FILES, ROOT, plain, sha256
 from prepare_native import CACHE_FILES, OWN_FILES
 
 
 ASSET_NAME = 'Tweakloom-windows-x64.zip'
 ASSET_LIMIT = 2 * 1024**3
-COMPANION = ('format.py', 'main.py', 'planner.py', 'store.py', 'transport.py')
+COMPANION = ('format.py', 'main.py', 'planner.py', 'store.py', 'transport.py',
+             'torrent_feed.py', 'peer_runtime.py', 'peer_worker.py')
 TOOL_FILES = (
     'ce_target.py', 'commands/Refresh Library.cmd', 'import_trainer_runtime.py',
     'launch_target.py', 'mod_overlaps.py', 'mod_store.py', 'own_target.py',
@@ -34,7 +35,7 @@ ELECTRON_FILES = frozenset({
     'resources/app.asar', 'dxcompiler.dll', 'dxil.dll', 'snapshot_blob.bin', 'version', 'locales/en-US.pak',
 })
 PYTHON_FILES = ('LICENSE.txt', 'python.exe', 'python3.dll', 'python315.dll', 'python315.zip', 'python315._pth')
-MAINTENANCE_FILES = ('node-LICENSE.txt', 'node.exe', 'runtime.json')
+MAINTENANCE_FILES = ('node-LICENSE.txt', 'node.exe', 'runtime.json', *(f'peer/{name}' for name in PEER_FILES))
 
 
 def safe_name(name):
@@ -112,6 +113,9 @@ def maintenance_files(root):
                                ('python/python.exe', receipt['python_exe_sha256'])]:
         if sha256(release_file(root, f'{prefix}/{relative}')) != expected:
             raise ValueError(f'Maintenance runtime changed after staging: {relative}')
+    for name, expected in PEER_FILES.items():
+        if sha256(release_file(root, f'{prefix}/peer/{name}')) != expected:
+            raise ValueError('Peer runtime changed after staging')
     yield from (f'{prefix}/{name}' for name in MAINTENANCE_FILES)
     yield from (f'{python}/{name}' for name in PYTHON_FILES)
     for path in plain(root / python).iterdir():

@@ -64,7 +64,7 @@ def test_build_rejects_unapproved_windows_members(tmp_path, member):
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows setup uses the Windows .NET Framework compiler')
-def test_setup_installs_and_opens_workbench_without_overwriting(tmp_path):
+def test_setup_installs_repairs_and_rolls_back_without_overwriting_user_files(tmp_path):
     compiler = (Path(os.environ['SystemRoot']) /
                 'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
     source = tmp_path / 'FictionalLauncher.cs'
@@ -123,8 +123,35 @@ class Harness {
 
     user_data = destination / 'user-fixture.txt'
     user_data.write_bytes(b'keep me')
+    protected = ['Trainers/sample/test.lua', 'data/library/settings.json', '.workbench/prefs.json',
+                 'app/extra.txt', 'Mods/old/mod.json']
+    for name in protected:
+        path = destination / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'keep')
+    desktop = destination / 'app/resources/app.asar'
+    runtime = destination / 'app/Tweakloom Workbench.exe'
+    runtime.write_bytes(b'broken')
+    desktop.unlink()
     repeated = subprocess.run(command, capture_output=True, text=True, timeout=20)
-    assert repeated.returncode == 1
-    assert 'already exists' in repeated.stderr
+    assert repeated.returncode == 0, repeated.stderr
+    assert runtime.read_bytes() == b'fictional runtime'
+    assert desktop.read_bytes() == b'fictional desktop'
+    assert all((destination / name).read_bytes() == b'keep' for name in protected)
     assert user_data.read_bytes() == b'keep me'
+
+    # A locked file late in the payload must restore all the earlier replacements.
+    runtime.write_bytes(b'old runtime')
+    with desktop.open('rb'):
+        locked = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    assert locked.returncode == 1 and 'Repair stopped' in locked.stderr
+    assert runtime.read_bytes() == b'old runtime'
+    assert (destination / 'Tweakloom.exe').read_bytes() == fixture.read_bytes()
+    assert not (destination / '.tweakloom-repair.lock').exists()
+    unrelated = tmp_path / 'unrelated'
+    unrelated.mkdir()
+    (unrelated / 'Tweakloom.exe').write_bytes(b'not enough evidence')
+    refused = subprocess.run([*command[:-1], str(unrelated)], capture_output=True, text=True, timeout=20)
+    assert refused.returncode == 1 and 'already exists' in refused.stderr
+    assert (unrelated / 'Tweakloom.exe').read_bytes() == b'not enough evidence'
     assert not list(tmp_path.glob('.tweakloom-setup-*'))

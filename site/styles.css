@@ -117,25 +117,6 @@ h2 { margin-bottom: 0.7rem; font-size: 1.35rem; line-height: 1.2; letter-spacing
 code { color: var(--ink); overflow-wrap: anywhere; font-size: 0.9em; }
 strong { color: var(--ink); }
 
-.catalog-link { margin-block: 1.1rem 0.75rem; }
-.catalog-link label { display: block; margin-bottom: 0.3rem; font-size: 0.875rem; font-weight: 700; }
-.copy-field { display: flex; gap: 0.5rem; }
-.copy-field input {
-  flex: 1;
-  min-height: 2.9rem;
-  min-width: 0;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: var(--background);
-  color: var(--ink);
-  font: 0.875rem ui-monospace, Consolas, monospace;
-}
-.copy-button { flex-shrink: 0; }
-.copy-button[hidden] { display: none; }
-.setup .copy-status { font-size: 0.85rem; }
-.copy-status:not(:empty) { margin-top: 0.45rem; }
-
 .site-footer { margin-top: 1.75rem; color: var(--muted); }
 .skip { position: absolute; top: 0.75rem; left: -100rem; padding: 0.4rem 0.75rem; background: var(--surface); z-index: 1; }
 .skip:focus { left: 0.75rem; }
@@ -153,6 +134,4 @@ strong { color: var(--ink); }
 }
 
 @media (max-width: 25rem) {
-  .copy-field { flex-direction: column; }
-  .copy-button { align-self: start; }
 }

@@ -1,15 +1,149 @@
 # Stage Tweakloom and datapacks for hosting
 
 GitHub Pages presents Tweakloom and points visitors to the Windows and Linux
-downloads in GitHub Releases. The optional Windows datapack lives on Cloudflare
-R2 Standard. Players enter the URL in **View › Manage downloads** any time,
-review the games they want, and see the download size before installing. The
-default selection matches the Steam games already on that PC.
+downloads in GitHub Releases. Windows supports signed torrents and HTTPS feeds
+such as Cloudflare R2. Players open a torrent or enter a URL in **View › Manage downloads**,
+then choose games or individual trainers and maps. Nothing is selected by
+default. **Installed Steam games** selects matches on that PC. **Review changes**
+shows the download size, destination and free space needed for staging and
+installation. The confirmation repeats the destination before any transfer.
 
-## Tweakloom public feed
+## Share a signed torrent
 
-The public catalog includes Phasmophobia trainers and maps. Use the
-[catalog URL](https://tweakloom-datapacks.pages.dev/catalog.json) in **Manage downloads**.
+Each eligible full owner sync writes `.workbench/datapack-publisher/local-feed/library.torrent`
+with its own signed catalog. It lists titles, IDs and hashes. Keep it private until
+you have permission to distribute every listed file. The seeder and metadata
+publication are separate opt-ins. To verify existing ZIPs and rebuild just the
+torrent, use **Rebuild torrent** in the owner scanner or run the first command.
+The second prints the public fingerprint, package counts and torrent SHA-256.
+
+```powershell
+.\.venv\Scripts\python.exe apps/datapack-sync/local_feed.py --torrent-only
+.\.venv\Scripts\python.exe apps/datapack-sync/seed_export.py
+```
+
+Share the fingerprint via an independent trusted channel. Recipients open the file
+or paste a stable HTTPS link in **Manage downloads**. A local preview stays offline.
+A link preview fetches metadata only. The first peer install requires a matching
+fingerprint. Review the games, size and IP warning. A separate worker downloads
+only selected ZIPs and can upload pieces during transfer. Cancel discards unfinished
+downloads. The worker exits before installation. The companion checks each signed
+SHA-256 and archive. Running a trainer still requires separate consent.
+
+Changing the ZIPs creates a new swarm. To check for updates, open the latest
+file or browse the saved HTTPS source again. Unchanged installed packs are skipped.
+Old files and magnets cannot redirect to a newer swarm.
+
+### Give people a choice about seeding
+
+After staging an approved export, **Show share ZIP** in the owner scanner selects
+`.workbench/datapack-share/Tweakloom-datapack.zip`. Each approved sync refreshes
+this ZIP locally. It contains just `library.torrent`, `magnet.txt` and `README.txt`.
+To recreate it from the current approved export without rescanning the library,
+run `python apps/datapack-sync/seed_export.py --share-kit` in the owner environment.
+Send the publisher fingerprint through a separate trusted channel.
+
+For installation, extract the signed torrent and open it in Manage downloads.
+Tweakloom can upload pieces during an approved download. It stops before
+installation. There is no ongoing seeding requirement.
+
+People who want to seed can use the torrent or magnet in a separate BitTorrent
+client with DHT enabled. This can download another copy. Stop it in that client.
+Peers see the address used by that client. The owner's VPN covers only the
+isolated seeder. Never open the magnet on the owner PC outside the VPN.
+
+The magnet includes just the info hash and a fixed display name.
+[BEP 9](https://www.bittorrent.org/beps/bep_0009.html) metadata exchange
+omits Tweakloom's signed catalog and signature. Keep the original signed
+descriptor for installation and never substitute an unsigned magnet preview.
+
+### Isolated owner seeder
+
+The Docker Desktop Linux stack uses a separate Proton VPN OpenVPN connection
+through Gluetun. The VPN account needs forwarded ports. Review
+[Proton VPN setup](https://github.com/qdm12/gluetun-wiki/blob/main/setup/providers/protonvpn.md)
+and [Gluetun port forwarding](https://github.com/qdm12/gluetun-wiki/blob/main/setup/advanced/vpn-port-forwarding.md).
+Place the OpenVPN username and password in two owner-readable files at
+`.workbench/seed-vpn/user` and `.workbench/seed-vpn/password`. Keep secrets out of Git
+and command arguments. Replace all placeholders below before use.
+
+For an existing Proton OpenVPN configuration, use the additional
+`seeder/compose.proton.yaml` file with Docker Compose. This option reads
+`PROTON_USER` and `PROTON_PASS` as [Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/).
+Supply the existing environment file with `--env-file` and use both
+`-f apps/datapack-sync/seeder/compose.yaml -f apps/datapack-sync/seeder/compose.proton.yaml`
+on the Compose commands below. Only Gluetun receives the two secrets. The
+seeder shares its network and has no access to the configuration file.
+Keep the other stack's LAN exceptions, port mappings and volumes out of this stack.
+If needed, set `TWEAKLOOM_VPN_COUNTRIES` to a country that passed an independent
+discovery and transfer test. A web IP check alone cannot confirm that the forwarded
+port is reachable.
+
+1. Inspect the signed catalog and confirm redistribution rights, including personal trainers.
+   Allow space for a separate ZIP copy. Only after review, authorize local staging.
+
+   ```powershell
+   .\.venv\Scripts\python.exe apps/datapack-sync/seed_export.py --approve <torrent-sha256>
+   ```
+
+   This also stages future updates to approved IDs. New IDs or changed personal
+   trainer hashes require another approval. The prior generation stays active until
+   promotion succeeds. Removed packs drop out of the next torrent. Previous ZIPs
+   can still occupy disk space.
+
+2. Set the public fingerprint and start the VPN. Test with fictional content and an
+   independent peer first. Check the observed public IP, then drop the VPN and
+   verify that transfers stop without a home IP fallback.
+
+   ```powershell
+   $env:PUBLISHER = '<64-character-publisher-fingerprint>'
+   $compose = 'apps/datapack-sync/seeder/compose.yaml'
+   docker compose -f $compose config --quiet
+   docker compose -f $compose up -d vpn
+   docker compose -f $compose ps
+   ```
+
+3. Starting the seeder makes the approved swarm public. It can restart with Docker.
+   It verifies the signature, files, VPN interface and forwarded port. A new descriptor
+   or port triggers a recheck. No host port, router mapping, Web UI or Docker socket
+   is needed. Only the isolated export and port status are mounted read-only in
+   the unprivileged worker. Never mount the library, checkout, user profile or publisher folder.
+
+   ```powershell
+   docker compose -f $compose up -d --build
+   docker compose -f $compose logs --tail 10 seed
+   ```
+
+4. Stop sharing and disable future staging with both commands below.
+
+   ```powershell
+   docker compose -f $compose down
+   .\.venv\Scripts\python.exe apps/datapack-sync/seed_export.py --disable
+   ```
+
+No VPN guarantees anonymity. The desktop downloader runs outside the VPN container.
+It refuses peer downloads in a checkout containing the publisher signing key.
+To protect installed and portable copies on the same Windows account, create
+an empty file named `%LOCALAPPDATA%\Tweakloom\.workbench\block-peer-downloads`
+after installing Tweakloom. Repair preserves this file. Offline previews, HTTPS
+downloads and the separate Docker seeder remain available.
+Do not open the torrent in a host client on the seeding PC. You cannot recall copies
+others already have.
+
+### Optional stable link
+
+Hand out just the approved torrent, or use the R2 Worker to serve `/library.torrent`.
+After approving the Worker deployment, use `--approve-and-publish-metadata` instead
+of `--approve` to publish the descriptor now and after future approved syncs.
+This requires the R2 configuration below. Only the signed torrent is uploaded.
+The legacy catalog stays untouched. R2 sees the publishing connection.
+Disabling future exports leaves public objects in place.
+
+### Build the Windows peer component
+
+Run `.\.venv\Scripts\python.exe apps/datapack-sync/prepare_peer.py` once before
+packaging. It checks the pinned embeddable CPython 3.13 distribution, libtorrent wheel
+and license. Offline builds reuse the cache. Windows releases require all three files.
 
 ## Stage the GitHub Pages website
 
@@ -120,10 +254,48 @@ serve a datapack. GitHub Releases is a candidate for a larger catalog and
 documents up to 1,000 assets per release, each under 2 GiB. The in-app downloader
 would need a GitHub-specific transport for the asset links. [GitHub release quotas](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)
 
-A torrent can mirror the same archives with a separate client. A complete copy
-must stay available from one or more seeders, and new archive bytes need new
-torrent metadata. **Manage downloads** uses HTTPS catalog URLs for selective
-installs and Sync. [BitTorrent specification](https://www.bittorrent.org/beps/bep_0003.html)
+Keep at least one complete seed available for torrent downloads. The signed
+torrent uses [BEP 3](https://www.bittorrent.org/beps/bep_0003.html) and virtual
+[padding files](https://www.bittorrent.org/beps/bep_0047.html) to isolate ZIPs at
+piece boundaries. Padding occupies no space in the seed export.
+
+### Compress the full local collection
+
+The owner's separate `Sync Library.cmd` runs the local builder after a full
+sync finishes its catalog audit and rebuild. If the run finished with missing
+source files, the launcher packages eligible files and keeps exit code 2.
+Failed, interrupted, limited, audit-only and artwork-only runs skip compression.
+The launcher and its hook live in the owner's sibling `.sync` workspace.
+
+To rebuild from the current snapshot with sharing disabled,
+run this from the checkout root with the publisher settings and signing key
+described below. Local compression requires no R2 credentials.
+
+```powershell
+.\.venv\Scripts\python.exe apps/datapack-sync/local_feed.py
+```
+
+The export includes compatible Steam-linked trainers and maps regardless of
+the upload selection. It checks cached ZIP hashes, rebuilds missing or changed
+packs, and checks each ZIP's byte count before replacing the signed catalog.
+Optional linked previews are omitted. A linked WebP pin image must match
+the exact filenames and file identity in the map and Sync artwork cache.
+Any third link must be Sync's matching temporary name in that same folder.
+Temporary files never enter the ZIP.
+Required tile files must be ordinary single-link files. For maps exceeding
+the file or byte limit, the builder keeps the image resolution the offline
+viewer selects for each pin and checks the limits again.
+
+The local feed has its own revision history. Do not copy it over an existing
+published catalog. Use the owner publisher below for updates to an existing feed.
+
+Under `.workbench/datapack-publisher/`, `compression.json` reports included and
+skipped counts, source payload bytes, expanded bytes including the file
+manifests, ZIP bytes by type, and the largest archive. Use `total_bytes` for
+the current feed's hosting size. It includes the signed `local-feed/catalog.json`
+and only the ZIPs listed there. Older versions stay on disk and count toward
+storage only if retained on the host. The report's `catalog_sha256` identifies
+the exact catalog measured. Keep the parent directory private.
 
 ### Publish after an owner sync
 
@@ -142,9 +314,10 @@ name, and S3 endpoint in `publisher.json` under `publisher`, `bucket`, and
 access to the settings directory to the account that runs Sync.
 [R2 API credentials](https://developers.cloudflare.com/r2/api/tokens/)
 
-Set `max_storage_bytes` in `publisher.json` to a positive byte count as a
-string. The owner publisher checks projected bucket storage, including archives
-from prior revisions, before uploading a new revision. Use one publisher per bucket.
+Optionally set `max_storage_bytes` in `publisher.json` to a positive byte count as a
+string. Omit this field to publish without a storage cap. A dry run reports projected
+bucket storage including previous revisions. Omit `steam_app_ids` to include all
+compatible games. Use one publisher per bucket.
 Set `steam_app_ids` to a list of Steam App ID strings to publish selected games.
 Keep earlier App IDs in the list when expanding a partially published feed.
 
@@ -183,7 +356,7 @@ Use a fresh staging folder for the ZIP and copy only these entries.
 | `app/` | Prepared Electron, native helpers, maintenance runtime, and dependency notices |
 | `src/trainerctl/` | Python source and packaged UI assets |
 | `tools/` | `refresh_library.py`, `trainer_plan.py`, `trainer_target.py`, `import_trainer_runtime.py`, `own_target.py`, `mod_store.py`, `mod_overlaps.py`, `ce_target.py`, `launch_target.py`, `commands/Refresh Library.cmd` |
-| `apps/datapack-sync/` | `main.py`, `format.py`, `planner.py`, `store.py`, `transport.py` |
+| `apps/datapack-sync/` | `main.py`, `format.py`, `planner.py`, `store.py`, `transport.py`, `torrent_feed.py`, `peer_runtime.py`, `peer_worker.py` |
 
 Name the portable archive `Tweakloom-windows-x64.zip`. Check its inventory and
 record its SHA-256. Keep personal data, local trainers, signing keys, fixtures,
@@ -196,7 +369,8 @@ $verifiedHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 python tools/setup_windows.py $zip $setup --sha256 $verifiedHash
 ```
 
-The setup EXE installs into a new folder and opens Tweakloom.
+Setup installs into a new folder or repairs a recognized installation in place.
+Repair replaces packaged files and preserves local settings, trainers and downloads.
 For the portable ZIP, users extract the whole archive and launch `Tweakloom.exe`.
 Attach both Windows downloads and their checksums. Each asset must be under 2 GiB.
 [GitHub release storage limits](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas)

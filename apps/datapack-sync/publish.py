@@ -2,27 +2,20 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import LargeZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
+from zipfile import LargeZipFile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
-from trainerctl.datapacks import MAP_METADATA_MAX_BYTES, parse_map_label
 
-from format import (
-    CHUNK, END_RECORD, INVENTORY_NAME, MAP_METADATA_NAME, MAP_PMTILES_NAME, MAX_CATALOG_BYTES, MAX_EXPANDED_BYTES,
-    MAX_FILES, MAX_INVENTORY_BYTES, OPTIONAL_ROW_KEYS, PMTILES_HEADER_BYTES, RASTER_SUFFIXES, canonical_json,
-    immutable_path, key_fingerprint, ordinary_path, package_inventory, payload_file_limit, sign_catalog,
-    validate_pmtiles_header, validate_row,
-)
+from format import MAX_CATALOG_BYTES, OPTIONAL_ROW_KEYS, canonical_json, key_fingerprint, ordinary_path, sign_catalog
+from package_writer import PACKAGE_FIELDS, write_package
 
-PACKAGE_FIELDS = {"id", "game_id", "title", "steam_app_ids", "kind", "version"}
 SPEC_FIELDS = PACKAGE_FIELDS | {"files"}
 
 
@@ -32,96 +25,6 @@ def public_fingerprint(key: Ed25519PrivateKey) -> str:
 
 def _ordinary_open(path: Path):
     return ordinary_path(path).open("rb")
-
-
-def _file_entry(name: str, source: Path) -> dict:
-    with _ordinary_open(source) as stream:
-        if name == MAP_METADATA_NAME:
-            raw = stream.read(MAP_METADATA_MAX_BYTES + 1)
-            parse_map_label(raw)
-            return {"path": name, "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
-        size = os.fstat(stream.fileno()).st_size
-        if not 1 <= size <= payload_file_limit(name):
-            raise ValueError("Source file size is outside the package limit.")
-        if name == MAP_PMTILES_NAME:
-            validate_pmtiles_header(stream.read(PMTILES_HEADER_BYTES), size)
-            stream.seek(0)
-        remaining = size
-        digest = hashlib.sha256()
-        while remaining and (chunk := stream.read(min(CHUNK, remaining))):
-            remaining -= len(chunk)
-            digest.update(chunk)
-        if remaining or stream.read(1):
-            raise ValueError("A source file changed size during export.")
-    return {"path": name, "bytes": size, "sha256": digest.hexdigest()}
-
-
-def _member(name: str, size: int) -> ZipInfo:
-    member = ZipInfo(name)
-    member.create_system = 3
-    member.external_attr = 0o100644 << 16
-    # Raster codecs and PMTiles already encode their data. The trainer's inner
-    # ZIP deliberately stores its payload, so DEFLATE it here for downloads.
-    encoded_raster = name == MAP_PMTILES_NAME or (name.startswith('map/') and Path(name).suffix.lower() in RASTER_SUFFIXES)
-    member.compress_type = ZIP_STORED if encoded_raster else ZIP_DEFLATED
-    member.file_size = size
-    return member
-
-
-def _write_member(bundle: ZipFile, entry: dict, source: Path) -> None:
-    digest = hashlib.sha256()
-    size = 0
-    with _ordinary_open(source) as stream, bundle.open(_member(entry["path"], entry["bytes"]), "w") as output:
-        while chunk := stream.read(CHUNK):
-            size += len(chunk)
-            if size > entry["bytes"]:
-                raise ValueError("A source file grew during export.")
-            digest.update(chunk)
-            output.write(chunk)
-    if size != entry["bytes"] or digest.hexdigest() != entry["sha256"]:
-        raise ValueError("A source file changed during export.")
-
-
-def write_package(output: Path, metadata: dict, files: dict[str, Path]) -> dict:
-    """Write the immutable archive into an existing, owned publication stage."""
-    if not isinstance(metadata, dict) or not PACKAGE_FIELDS <= metadata.keys() <= PACKAGE_FIELDS | OPTIONAL_ROW_KEYS:
-        raise ValueError("Invalid package specification.")
-    if (not isinstance(files, dict) or not 1 <= len(files) < MAX_FILES
-            or not all(isinstance(name, str) for name in files)):
-        raise ValueError("Invalid explicit package file list.")
-    identity = {key: metadata[key] for key in ("id", "game_id", "kind", "version")}
-    row = {**metadata, "bytes": END_RECORD.size, "expanded_bytes": 1, "sha256": "0" * 64,
-           "path": immutable_path(metadata["id"], metadata["version"], "0" * 64)}
-    validate_row(row)
-    inventory = {"schema": 1, **identity, "files": [
-        {"path": name, "sha256": "0" * 64, "bytes": 1} for name in sorted(files)
-    ]}
-    # Validate all destinations before reading source files.
-    package_inventory(inventory, row)
-    inventory["files"] = [_file_entry(name, files[name]) for name in sorted(files)]
-    manifest = canonical_json(inventory)
-    expanded = len(manifest) + sum(entry["bytes"] for entry in inventory["files"])
-    if len(manifest) > MAX_INVENTORY_BYTES or expanded > MAX_EXPANDED_BYTES:
-        raise ValueError("Package expanded size is outside its limit.")
-    output = ordinary_path(output, directory=True)
-    with TemporaryDirectory(prefix=".datapack-build-", dir=output) as scratch:
-        archive = Path(scratch) / "package.zip"
-        with ZipFile(archive, "x", allowZip64=False) as bundle:
-            bundle.writestr(_member(INVENTORY_NAME, len(manifest)), manifest)
-            for entry in inventory["files"]:
-                _write_member(bundle, entry, files[entry["path"]])
-        with archive.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        row.update(bytes=archive.stat().st_size, expanded_bytes=expanded, sha256=digest,
-                   path=immutable_path(row["id"], row["version"], digest))
-        validate_row(row)
-        target = output.joinpath(*row["path"].split("/"))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        ordinary_path(target.parent, directory=True)
-        if target.exists() or target.is_symlink():
-            raise ValueError("Publication package filename already exists.")
-        archive.rename(target)
-    return row
 
 
 def write_feed(destination: Path, specification: dict, key: Ed25519PrivateKey, *, source_root: Path) -> dict:

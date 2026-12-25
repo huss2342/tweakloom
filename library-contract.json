@@ -1,6 +1,6 @@
 {
   "contract": "tweakloom-library-sync",
-  "version": "1.6",
+  "version": "1.7",
   "generated_by": "trainerctl.library_contract",
   "network": "Tweakloom makes no network requests; downloads happen only through Sync (.sync).",
   "pattern_syntax": "'/'-separated relative paths; '*' = one segment, '**' = one or more segments, '{id}','{tag}','{hex2}','{sha256}','{ext}' = placeholders (see placeholders); all else literal",
@@ -308,6 +308,10 @@
     {
       "pattern": ".workbench/cheat-engine.json",
       "what": "where the owner's Cheat Engine is (mods-ipc.cjs)"
+    },
+    {
+      "pattern": ".workbench/block-peer-downloads",
+      "what": "owner policy preventing peer downloads outside the VPN seeder"
     },
     {
       "pattern": ".workbench/title-identities/registry.json",

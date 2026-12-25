@@ -13,6 +13,7 @@ import importlib.util
 import json
 import marshal
 import os
+import runpy
 from pathlib import Path, PureWindowsPath
 import shutil
 import stat
@@ -24,6 +25,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PEER_FILES = runpy.run_path(str(ROOT / 'apps/datapack-sync/peer_runtime.py'))['ARTIFACTS']
 PACKAGES = {'cryptography': '50.0.2', 'cffi': '2.1.1',
             'pycparser': '3.11', 'pmtiles': '3.7.0'}
 NODE_VERSION = 'v24.22.3'
@@ -194,6 +196,18 @@ def select_app(project, app_dir):
     return app
 
 
+def stage_peer(project, stage):
+    cache = project / '.workbench/peer-build'
+    if not cache.exists():
+        print('HTTPS only. Run apps/datapack-sync/prepare_peer.py before building a release.')
+        return
+    for name, expected in PEER_FILES.items():
+        target = stage / 'peer' / name
+        copy_plain(cache / name, target)
+        if sha256(target) != expected:
+            raise ValueError('Peer runtime hash mismatch')
+
+
 def build(project=ROOT, app_dir=None):
     if os.name != 'nt' or sys.version_info[:2] != (3, 15):
         raise ValueError('Prepare with Windows CPython 3.15 and pinned maintenance dependencies')
@@ -217,6 +231,7 @@ def build(project=ROOT, app_dir=None):
     stage_root = project / '.workbench/staging'
     mkdir_plain(stage_root)
     stage = Path(tempfile.mkdtemp(prefix='maintenance-', dir=stage_root))
+    stage_peer(project, stage)
     python = stage / 'python'
     python.mkdir()
     for name in ['python.exe', 'python3.dll', 'python315.dll', 'LICENSE.txt']:

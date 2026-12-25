@@ -104,9 +104,11 @@ python -m trainerctl mirror-index browse
 ```
 
 Choose **Start empty** on first launch to open My Games and add your own games.
-Choose **Add a datapack** or **View › Manage downloads** to browse a publisher’s
-catalog and preview the download size for the selected games. The separate
-`apps/datapack-sync/` companion performs HTTPS transfers.
+Choose **Add a datapack** or **View › Manage downloads** to open a signed
+torrent or browse an HTTPS catalog. Expand a game to choose individual maps
+and trainers. Review the destination and download size before installing.
+The separate `apps/datapack-sync/` companion handles HTTPS and approved peer
+transfers. Opening a local torrent stays offline until you confirm the transfer.
 The desktop and local refresh continue to use local files. [Datapack hosting guide](../../docs/project/DATAPACK_HOSTING.md)
 
 The full browse command builds offline map pages and can take minutes on a large

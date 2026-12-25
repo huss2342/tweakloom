@@ -298,7 +298,8 @@ async function showView(viewId, { afterRefresh = false, isCurrent = () => true }
   try {
     file = await policy.viewFile(workbenchRoot, viewId);
   } catch (error) {
-    reason = error instanceof Error ? error.message : String(error);
+    // A fresh portable copy has no catalog. Keep local paths out of the title.
+    reason = error?.code === 'ENOENT' ? 'Set up your library' : 'Library page unavailable';
   }
   const status = policy.catalogStatus(await policy.readManifest(workbenchRoot));
   if (window.isDestroyed() || !isCurrent()) return 'superseded';
@@ -862,6 +863,7 @@ app.on('before-quit', (event) => {
     event.preventDefault();
     if (!waitingForDownloadsOnQuit) {
       waitingForDownloadsOnQuit = true;
+      datapacks.cancel();
       void datapacks.idle().then(() => app.quit());
     }
     return;

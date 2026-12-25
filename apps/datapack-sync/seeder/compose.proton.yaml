@@ -1,0 +1,11 @@
+# Reuse an existing Proton OpenVPN configuration via Docker Compose secrets.
+# The seed service receives neither credential nor access to the source file.
+services:
+  vpn:
+    environment:
+      SERVER_COUNTRIES: "${TWEAKLOOM_VPN_COUNTRIES:-}"
+secrets:
+  vpn_user: !override
+    environment: PROTON_USER
+  vpn_password: !override
+    environment: PROTON_PASS

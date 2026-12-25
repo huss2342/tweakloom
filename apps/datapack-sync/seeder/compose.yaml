@@ -1,0 +1,59 @@
+name: tweakloom-seed
+services:
+  vpn:
+    image: qmcgaw/gluetun@sha256:12df8b20528d4cd5e9b6e827d40f2886cf78e53e7e9afc750050648c31183793
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+    security_opt: ["no-new-privileges:true"]
+    secrets: [vpn_user, vpn_password]
+    environment:
+      VPN_SERVICE_PROVIDER: protonvpn
+      VPN_TYPE: openvpn
+      VPN_INTERFACE: tun0
+      OPENVPN_USER_SECRETFILE: /run/secrets/vpn_user
+      OPENVPN_PASSWORD_SECRETFILE: /run/secrets/vpn_password
+      FIREWALL: "on"
+      PORT_FORWARD_ONLY: "on"
+      VPN_PORT_FORWARDING: "on"
+      VPN_PORT_FORWARDING_STATUS_FILE: /run/forward/port
+      HTTP_CONTROL_SERVER_ADDRESS: "127.0.0.1:8000"
+      PUBLICIP_ENABLED: "off"
+      HTTPPROXY: "off"
+      SHADOWSOCKS: "off"
+    volumes:
+      - forward:/run/forward
+  seed:
+    build: .
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+        restart: true
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    cpus: 0.7
+    mem_limit: 512m
+    environment:
+      PUBLISHER: "${PUBLISHER:?Set the approved publisher fingerprint}"
+    volumes:
+      - forward:/run/forward:ro
+      - type: bind
+        source: ../../../.workbench/datapack-seed
+        target: /export
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  forward:
+secrets:
+  vpn_user:
+    file: ../../../.workbench/seed-vpn/user
+  vpn_password:
+    file: ../../../.workbench/seed-vpn/password
