@@ -34,7 +34,9 @@ File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"result.tx
 new string[] { Environment.CurrentDirectory, string.Join("|",args) }); }}
 `);
   const options = { windowsHide: true, timeout: 15000 };
-  await run(compiler, ['/nologo', '/target:winexe', `/out:${runtime}`, source], options);
+  // A cold .NET compiler on a hosted runner can take longer than the launcher itself.
+  const compileOptions = { ...options, timeout: 60000 };
+  await run(compiler, ['/nologo', '/target:winexe', `/out:${runtime}`, source], compileOptions);
   // Both layouts exist. Each binary must use its compiled location.
   const decoy = outer ? path.join(location, 'workbench') : path.join(location, 'Tweakloom');
   await mkdir(path.join(decoy, 'app'), { recursive: true });
@@ -43,7 +45,7 @@ new string[] { Environment.CurrentDirectory, string.Join("|",args) }); }}
   const launcher = path.join(location, 'Tweakloom.exe');
   await run(compiler, ['/nologo', '/target:winexe', '/reference:System.Windows.Forms.dll',
     ...(outer ? ['/define:OUTER_LAUNCHER'] : []),
-    `/out:${launcher}`, path.join(ROOT, 'apps/workbench/scripts/Launcher.cs')], options);
+    `/out:${launcher}`, path.join(ROOT, 'apps/workbench/scripts/Launcher.cs')], compileOptions);
   for (const args of [[], ['--view=downloads']]) {
     if (args.length) {
       const moved = path.join(copied, 'moved ordinary app # location');

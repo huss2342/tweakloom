@@ -4,6 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+const libraryMethods = [
+  'addGame', 'installedGames', 'onInstalledGamesChanged', 'onRunningGameChanged', 'runningGame',
+];
+
 let fixture: string;
 let emptyFixture: string;
 let steam: string;
@@ -189,8 +193,7 @@ test('copied generated claims are replaced by live local Steam discovery without
     expect(boundary.require).toBe('undefined');
     expect(boundary.process).toBe('undefined');
     expect(boundary.buffer).toBe('undefined');
-    expect(boundary.methods).toEqual(['installedGames', 'onInstalledGamesChanged', 'onRunningGameChanged',
-      'runningGame']);
+    expect(boundary.methods).toEqual(libraryMethods);
     expect(boundary.result.complete).toBe(true);
     expect(boundary.result.games.map((game: any) => game.app_id).sort()).toEqual(['2', '42', '43']);
     for (const game of boundary.result.games) expect(Object.keys(game).sort()).toEqual(['app_id', 'name', 'store']);
@@ -413,8 +416,7 @@ test('favorite games sort first and the running Steam game leads with a Now play
     expect(JSON.parse(await readFile(path.join(workbench, 'library-preferences.json'), 'utf8')).favoriteGames)
       .toEqual(['demo-game', 'map-only-game']);
     const methods = await page.evaluate(() => Object.keys((window as any).tweakloomLibrary).sort());
-    expect(methods).toEqual(['installedGames', 'onInstalledGamesChanged', 'onRunningGameChanged',
-      'runningGame']);
+    expect(methods).toEqual(libraryMethods);
     expect(errors).toEqual([]);
   } finally { await app.close(); }
 });
