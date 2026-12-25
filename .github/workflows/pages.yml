@@ -1,6 +1,7 @@
 name: Deploy Tweakloom website
 
 on:
+  workflow_call:
   workflow_dispatch:
 
 permissions: {}
@@ -11,9 +12,11 @@ concurrency:
 
 jobs:
   stage:
-    if: github.ref_name == github.event.repository.default_branch
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      current: ${{ steps.head.outputs.current }}
     permissions:
       contents: read
     steps:
@@ -29,9 +32,19 @@ jobs:
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: ${{ runner.temp }}/tweakloom-pages
+      - name: Skip outdated website deployments
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          fi
 
   deploy:
     needs: stage
+    if: needs.stage.outputs.current == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

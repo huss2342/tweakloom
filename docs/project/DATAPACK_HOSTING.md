@@ -157,16 +157,16 @@ and license. Offline builds reuse the cache. Windows releases require all three 
 
 The [Pages workflow](../../.github/workflows/pages.yml) stages the three source
 files from `site/` and the fictional screenshot in `docs/media/game-page.png`.
-It runs on manual dispatch from the default branch. The website uses the
+The [checks workflow](../../.github/workflows/platform.yml) calls it after a
+successful push to `main`, including website-only updates. The website uses the
 `Tweakloom-Setup-windows-x64.exe` (or `Tweakloom-windows-x64.zip`) and
 `Tweakloom-linux-x64.tar.gz` assets on the latest stable GitHub Release. Keep those filenames consistent so both download links
 follow the latest version without a new site deployment. [GitHub’s latest download links](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)
 
-To deploy after review and approval, set **Settings → Pages → Build and
-deployment → Source** to **GitHub Actions**. In **Actions**, run **Deploy
-Tweakloom website** from `main`. Open the deployment URL and follow both download
-links. Publishing a new site version requires another workflow run. Publishing
-a new release updates the download links. [GitHub Pages publishing settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
+To retry a website deployment independently, run **Deploy Tweakloom website**
+from `main` in **Actions**. Check the deployment URL and both download links.
+[GitHub Pages publishing settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 ## Make your own datapack link
 
@@ -392,14 +392,25 @@ extracts the archive into a writable folder and runs `Tweakloom`. The app starts
 with an empty workspace. Users add games and bring their own files. Native
 Linux x64 tools need explicit run approval, and other imports are stored as files.
 
-## Stage both GitHub release downloads
+## Publish both GitHub release downloads
 
-Run the [release workflow](../../.github/workflows/release.yml) from `main` with
-an unused version tag. It builds and checks the Windows setup executable,
-Windows ZIP and Linux archive, records their SHA-256 checksums, and uploads a
-review artifact. Enable **Create an unpublished GitHub
-Release** to attach those files to a draft. The release becomes the source for
-both website downloads after the reviewed draft is published. [Managing GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+After all platform tests pass on a push to `main`, the [release workflow](../../.github/workflows/release.yml)
+compares the checked commit to the latest stable release. Changes to the app,
+library tools or build inputs advance the patch version. Changes only to the
+website, documentation, tests or CI configuration keep the current release.
+The version is applied when packaging both platforms. No version commit is needed.
+
+Both builds and their smoke tests must pass. The workflow verifies the Windows
+setup executable, Windows ZIP and Linux archive against their SHA-256 checksums
+before publishing them with `SHA256SUMS.txt`. A superseded build skips publication.
+A conflicting tag or a changed release baseline stops publication. Check the
+current release and retry from the latest `main` run. To roll back a faulty
+build, revert the change on `main` and let the next verified patch replace it.
+
+For a manual version such as a minor or major update, run **Build and release
+Tweakloom** from `main` with an unused version tag. A manual run produces review
+artifacts. Enable **Create an unpublished GitHub Release** to stage a draft for
+manual publication. [Managing GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
 ## Fund hosting
 

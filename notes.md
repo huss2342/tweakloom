@@ -1,5 +1,10 @@
 # Tweakloom project notes
 
+## 2026-12-25 — Releases and website
+
+- Published v0.2.0 from the verified build. Checked public asset digests, download redirects and deployed website files.
+- Successful main pushes now compare app inputs with the latest release, publish a verified patch when needed, and deploy Pages. Website-only changes keep the current app version. Manual staging and website retries remain available.
+
 ## 2026-12-25 — Windows repair and VPN seeding
 
 - Manage downloads starts with an empty selection. Expand a game to choose a single pack. Review and confirmation show the managed folder and space needed for download and staging. Steam matches and the full catalog remain available as shortcuts.
@@ -25,7 +30,7 @@
 ## 2026-12-14 — Downloads and Linux
 
 - The Linux x64 portable app starts without a library. Users add games and import their own files into `Trainers/`. Compatible Linux tools require confirmation before launch.
-- GitHub Pages looks up both platform downloads on the latest stable GitHub Release and prefers the Windows setup executable. The release workflow prepares a draft with that executable, both portable archives, and checksums.
+- GitHub Pages looks up both platform downloads on the latest stable GitHub Release and prefers the Windows setup executable.
 - The staged Linux archive opened after a clean extraction on Linux x64 with Chromium sandboxing enabled. All five Linux store tests passed, including the owned executable fixture.
 
 ## 2026-12-13 — Optional datapacks

@@ -1,6 +1,7 @@
-name: Stage Tweakloom release
+name: Build and release Tweakloom
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       tag:
@@ -20,22 +21,44 @@ concurrency:
 
 jobs:
   validate:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      base: ${{ steps.version.outputs.base }}
     steps:
-      - name: Validate release version
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Choose release version
+        id: version
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          if [[ ${#RELEASE_TAG} -gt 32 || ! $RELEASE_TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo 'Use a release version such as v0.2.0.' >&2
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            tag=$(python3 .github/scripts/release_version.py "$latest" "$GITHUB_SHA" "$head")
+            if [[ -z "$tag" ]]; then
+              echo "No new app release needed for this commit." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "base=$latest" >> "$GITHUB_OUTPUT"
+          else
+            tag=$(python3 .github/scripts/release_version.py "$RELEASE_TAG")
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Building $tag from $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
     needs: validate
+    if: needs.validate.outputs.tag != ''
     runs-on: windows-2022
     timeout-minutes: 45
     permissions:
@@ -88,7 +111,7 @@ jobs:
       - name: Build and harden the portable app
         working-directory: apps/workbench
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
         run: |
           npm version ($env:RELEASE_TAG.Substring(1)) --no-git-tag-version --allow-same-version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -122,6 +145,7 @@ jobs:
 
   linux:
     needs: validate
+    if: needs.validate.outputs.tag != ''
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     permissions:
@@ -150,7 +174,7 @@ jobs:
       - name: Package the Linux app
         working-directory: apps/workbench
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
         run: |
           npm version "${RELEASE_TAG#v}" --no-git-tag-version --allow-same-version
           npm run package:linux
@@ -213,9 +237,9 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  draft:
-    if: inputs.create_draft
-    needs: verify
+  publish:
+    if: github.event_name == 'push' || inputs.create_draft
+    needs: [validate, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -225,13 +249,25 @@ jobs:
         with:
           name: verified-release-assets
           path: assets
-      - name: Create an unpublished release with verified assets
+      - name: Publish verified main builds or stage a manual draft
         working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          PREVIOUS_TAG: ${{ needs.validate.outputs.base }}
         run: |
           sha256sum --strict --check SHA256SUMS.txt
+          mode=--draft
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            if [[ "$head" != "$GITHUB_SHA" ]]; then
+              echo 'A newer main commit superseded this build.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            [[ "$latest" == "$PREVIOUS_TAG" ]] || { echo 'Latest release changed during the build.' >&2; exit 1; }
+            mode=--latest
+          fi
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" --jq '.[].ref')
           if grep -Fxq "refs/tags/$RELEASE_TAG" <<< "$refs"; then
             echo 'That Git tag already exists. Use a fresh release version.' >&2
@@ -239,4 +275,4 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" Tweakloom-Setup-windows-x64.exe Tweakloom-windows-x64.zip Tweakloom-linux-x64.tar.gz SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Tweakloom $RELEASE_TAG" \
-            --draft --generate-notes
+            "$mode" --generate-notes
