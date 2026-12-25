@@ -145,8 +145,6 @@ async function settledTitle(app: any, check: (title: string) => boolean) {
 }
 
 const titleIs = (app: any, expected: string) => settledTitle(app, (title) => title === expected);
-const titleMatches = (app: any, pattern: RegExp) =>
-  settledTitle(app, (title) => pattern.test(title));
 
 test('copied workspaces open independently with their own default profiles', async () => {
   const first = await fixture();
@@ -268,7 +266,9 @@ test('a missing artifact explains how to generate it instead of failing', async 
     await expect(page.locator('h1')).toHaveText('Set up your library');
     await expect(page.getByRole('button', { name: 'Start empty' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add a datapack' })).toBeVisible();
-    expect(await titleMatches(app, /^Dashboard — /)).toMatch(/no such file|ENOENT/i);
+    // Startup titles must never disclose a workspace path or a raw OS error.
+    await titleIs(app, 'Dashboard — Set up your library');
+    await expect(page).toHaveURL('tweakloom-shell://startup/missing.html');
     await page.getByText('Use an existing library', { exact: true }).click();
     const build = page.getByRole('button', { name: 'Build local library' });
     await build.click();
@@ -412,7 +412,8 @@ test('a view that is not an HTML document is refused', async () => {
   const { app, page } = await launch(fixtureRoot.dir, fixtureRoot.profile);
   try {
     await expect(page.locator('h1')).toHaveText('Set up your library');
-    expect(await titleMatches(app, /not an HTML document/)).toMatch(/^Dashboard — /);
+    await titleIs(app, 'Dashboard — Library page unavailable');
+    await expect(page).toHaveURL('tweakloom-shell://startup/missing.html');
   } finally {
     await app.close();
   }
