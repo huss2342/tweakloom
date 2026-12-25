@@ -10,9 +10,6 @@ import socket
 import stat
 import time
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
-
 ROOT = Path("/export")
 DESCRIPTOR = ROOT / "library.torrent"
 PORT = Path("/run/forward/port")
@@ -20,6 +17,8 @@ MAX = 8 * 1024**2
 
 
 def authenticate(raw, publisher):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
     # Check the pinned publisher before a native decoder ever sees these bytes.
     header = re.match(rb"d1:c([1-9][0-9]{0,6}):", raw)
     if (not header or len(raw) > MAX or raw[-72:-65] != b"e1:s64:" or raw[-1:] != b"e"):
@@ -73,6 +72,20 @@ def tunnel():
     return index, port
 
 
+def upload_parameters(lt, raw):
+    # Staging verifies the signed SHA-256 of every archive. On reconnect, let
+    # libtorrent check each requested piece before its first upload instead
+    # of rereading the entire export. Never supply pre-verified piece bits.
+    args = lt.add_torrent_params()
+    args.ti = lt.torrent_info(raw)
+    args.save_path = str(ROOT)
+    flags = lt.torrent_flags
+    args.flags = ((args.flags | flags.seed_mode | flags.apply_ip_filter | flags.upload_mode |
+                   flags.disable_pex | flags.disable_lsd | flags.override_trackers |
+                   flags.override_web_seeds) & ~(flags.auto_managed | flags.paused))
+    return args
+
+
 def start(lt, raw, port):
     config = {"listen_interfaces": f"tun0:{port}", "outgoing_interfaces": "tun0",
               "listen_system_port_fallback": False, "max_retry_port_bind": 0,
@@ -95,12 +108,7 @@ def start(lt, raw, port):
         network = ipaddress.ip_network(prefix)
         rules.add_rule(str(network.network_address), str(network.broadcast_address), 1)
     session.set_ip_filter(rules)
-    args = lt.add_torrent_params()
-    args.ti = lt.torrent_info(raw)
-    args.save_path = str(ROOT)
-    flags = lt.torrent_flags
-    args.flags = ((args.flags | flags.apply_ip_filter | flags.upload_mode | flags.disable_pex | flags.disable_lsd |
-                   flags.override_trackers | flags.override_web_seeds) & ~(flags.auto_managed | flags.paused))
+    args = upload_parameters(lt, raw)
     session.apply_settings({"enable_dht": True})
     handle = session.add_torrent(args)
     return session, handle
@@ -139,7 +147,9 @@ def main():
             if state.errc.value():
                 raise RuntimeError("Seed storage unavailable.")
             if not state.is_seeding:
-                if state.state == lt.torrent_status.downloading:
+                # A bad piece makes libtorrent leave seed mode. Stop this
+                # session instead of advertising a partial export.
+                if reported or state.state == lt.torrent_status.downloading:
                     raise RuntimeError("Seed verification failed.")
                 progress = state.progress_ppm // 100000 * 10
                 if progress > milestone and progress < 100:
@@ -159,6 +169,9 @@ def main():
                 if isinstance(alert, lt.dht_stats_alert):
                     active = state.announcing_to_dht and any(b["num_nodes"] for b in alert.routing_table)
                     if active != discovery:
+                        # The first announcement can precede DHT bootstrap.
+                        if active:
+                            handle.force_dht_announce()
                         print("Peer discovery connected" if active else "Waiting for peer discovery")
                         discovery = active
             if state.total_payload_upload and not uploaded:

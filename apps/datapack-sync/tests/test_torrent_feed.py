@@ -127,18 +127,52 @@ def test_seed_projection_and_approval(tmp_path):
         rebuild_share_kit(settings, latest)
 
 
-def test_windows_worker_loopback_only(tmp_path):
+def test_cold_peer_lookup_retries_do_not_extend_stall_timeout(monkeypatch):
+    import runpy
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setitem(sys.modules, "libtorrent", SimpleNamespace())
+    download = runpy.run_path(str(HERE / "peer_worker.py"))["download"]
+    clock = SimpleNamespace(now=0)
+    clock.monotonic = lambda: clock.now
+    clock.sleep = lambda duration: setattr(clock, "now", clock.now + duration)
+    download.__globals__["time"] = clock
+    session = Mock()
+    handle = session.add_torrent.return_value
+    state = handle.status.return_value
+    state.errc.value.return_value = 0
+    state.is_finished = False
+    state.total_wanted_done = 0
+    attempts = []
+    handle.force_dht_announce.side_effect = lambda: attempts.append(clock.now)
+    with pytest.raises(RuntimeError, match="stalled"):
+        download(session, object())
+    assert attempts == [45, 105, 165, 225]
+    assert clock.now == 240.5
+    handle.pause.assert_called_once()
+    session.remove_torrent.assert_called_once_with(handle)
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_windows_worker_loopback_only(tmp_path, damaged):
     cache = HERE.parents[1] / ".workbench/peer-build"
     if sys.platform != "win32" or not cache.exists():
         pytest.skip("Optional Windows peer dependencies not prepared")
     root = tmp_path / "moved # folder"
     raw = fixture(root / "seed")
+    row = verify_torrent(raw)["packages"][1]
+    if damaged:
+        # Keep the size and paths correct but corrupt every requested piece.
+        (root / "seed/tweakloom" / row["path"]).write_bytes(b"x" * row["bytes"])
     (root / "peer").mkdir()
     python = unpack(cache, root / "engine")
     script = """
 import os, sys, time
 sys.path.insert(0, sys.argv[1])
 import peer_worker as worker
+from seeder import seed as server
+server.ROOT = os.path.abspath('seed')
 lt = worker.lt
 rules = worker.public_filter()
 for address in ('127.0.0.1', '10.2.3.4', '192.168.1.1', '169.254.169.254', '::1'):
@@ -151,20 +185,33 @@ settings = dict(worker.options(), listen_interfaces='127.0.0.1:0', dht_bootstrap
                 enable_incoming_tcp=True, enable_incoming_utp=True)
 assert not any(settings[key] for key in ('enable_lsd','enable_dht','enable_upnp','enable_natpmp'))
 seed = lt.session(settings)
-sender = seed.add_torrent(worker.parameters(raw, [0,2,4], os.path.abspath('seed')))
+sender = seed.add_torrent(server.upload_parameters(lt, raw))
 for _ in range(100):
     if sender.status().is_seeding:
         break
     time.sleep(.05)
 assert sender.status().is_seeding, (sender.status().errc.message(), sender.get_file_priorities())
+assert sender.flags() & lt.torrent_flags.seed_mode
 client = lt.session(dict(settings, enable_incoming_tcp=False, enable_incoming_utp=False))
 params = worker.parameters(raw, [2], os.path.abspath('peer'))
 params.peers = [('127.0.0.1', seed.listen_port())]
-worker.download(client, params)
+if sys.argv[2] == 'damaged':
+    peer = client.add_torrent(params)
+    for _ in range(160):
+        if not sender.status().is_seeding:
+            break
+        time.sleep(.05)
+    assert not sender.status().is_seeding
+    assert sender.status().total_payload_upload == 0
+    assert peer.status().total_payload_download == 0 and not peer.status().is_finished
+else:
+    worker.download(client, params)
 """
-    subprocess.run([python, "-I", "-S", "-c", script, HERE], input=raw, cwd=root, check=True, timeout=25)
+    subprocess.run([python, "-I", "-S", "-c", script, HERE, "damaged" if damaged else "valid"],
+                   input=raw, cwd=root, check=True, timeout=25)
+    if damaged:
+        return
     files = list((root / "peer").rglob("*.zip"))
-    row = verify_torrent(raw)["packages"][1]
     assert files == [root / "peer/tweakloom" / row["path"]]
     assert hashlib.sha256(files[0].read_bytes()).hexdigest() == row["sha256"]
 

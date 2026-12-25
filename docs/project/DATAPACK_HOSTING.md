@@ -104,10 +104,18 @@ port is reachable.
    ```
 
 3. Starting the seeder makes the approved swarm public. It can restart with Docker.
-   It verifies the signature, files, VPN interface and forwarded port. A new descriptor
-   or port triggers a recheck. No host port, router mapping, Web UI or Docker socket
+   Staging checks every ZIP against its signed SHA-256. At startup and after a
+   descriptor or port change, the seeder checks the signatures, paths, file types,
+   sizes, VPN interface and forwarded port. [Libtorrent seed mode](https://www.libtorrent.org/reference-Core.html#torrent_flags_t)
+   verifies each piece before its first upload in that session. A mismatch stops
+   the session. No host port, router mapping, Web UI or Docker socket
    is needed. Only the isolated export and port status are mounted read-only in
    the unprivileged worker. Never mount the library, checkout, user profile or publisher folder.
+
+   The seeder announces again once peer discovery connects. If a download stalls,
+   the companion retries discovery after 45 seconds and then once a minute.
+   Four minutes without progress stops the transfer. Review the connection and
+   retry the selection if the seeder was offline.
 
    ```powershell
    docker compose -f $compose up -d --build

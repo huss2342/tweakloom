@@ -50,15 +50,23 @@ def download(session, params):
     handle = session.add_torrent(params)
     try:
         last, high = time.monotonic(), -1
+        next_lookup = last + 45
         while True:
             state = handle.status()
             print("peer", state.total_wanted_done, file=sys.stderr, flush=True)
-            if state.errc.value() or time.monotonic() - last > 240:
+            now = time.monotonic()
+            if state.errc.value() or now - last > 240:
                 raise RuntimeError("Peer transfer stalled or failed.")
             if state.is_finished and state.total_wanted and state.total_wanted_done == state.total_wanted:
                 return
             if state.total_wanted_done > high:
-                high, last = state.total_wanted_done, time.monotonic()
+                high, last = state.total_wanted_done, now
+                next_lookup = now + 45
+            elif now >= next_lookup:
+                # A cold DHT or a changed VPN endpoint can miss the first
+                # lookup. Retry within the stall deadline without extending it.
+                handle.force_dht_announce()
+                next_lookup = now + 60
             time.sleep(0.5)
     finally:
         handle.pause()
